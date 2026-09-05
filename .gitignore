@@ -1,0 +1,30 @@
+## Build and SDK outputs
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## IDE / Visual Studio / JetBrains / VS Code
+.vs/
+.vscode/
+.idea/
+
+## Crash, memory dumps, and logs
+*.dmp
+*.dump
+*.log
+
+## Release and package artifacts
+publish/
+source/
+*.zip
+*.tar.gz
+
+## OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

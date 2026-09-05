@@ -1,0 +1,16 @@
+# Auto-detect text files and perform LF normalization
+* text=auto
+
+# Source code
+*.cs text diff=csharp eol=crlf
+*.csproj text merge=union eol=crlf
+*.sln text merge=union eol=crlf
+*.json text eol=crlf
+*.md text eol=crlf
+
+# Binary assets
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
