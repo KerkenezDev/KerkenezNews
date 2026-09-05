@@ -106,7 +106,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ## 🔒 Privacy & Data Storage
 
 All user configurations, feed lists, articles, and AI summaries are stored strictly on the local machine under:
-`%AppData%\KerkenezNews\`
+`%AppData%\Kerkenez\news\`
 
 - No data is ever sent to KerkenezDev servers.
 - No analytics, telemetry, or third-party trackers are included.
