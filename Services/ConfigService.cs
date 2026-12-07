@@ -20,6 +20,8 @@ namespace KerkenezNews.Services
         public static readonly string ConfigFilePath = Path.Combine(AppDataFolder, "config.json");
         public static readonly string FeedsFilePath = Path.Combine(AppDataFolder, "feeds.json");
         public static readonly string ArticlesFilePath = Path.Combine(AppDataFolder, "articles.dat");
+        public static readonly string TelemetryKeyFilePath = Path.Combine(AppDataFolder, "telemetry.key");
+        public static readonly string TelemetryDirectoryPath = Path.Combine(AppDataFolder, "telemetry");
 
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -109,19 +111,35 @@ namespace KerkenezNews.Services
             if (s.MaxSummaryArticleChars < 0) s.MaxSummaryArticleChars = 0;
             else if (s.MaxSummaryArticleChars > 0 && s.MaxSummaryArticleChars < 500) s.MaxSummaryArticleChars = 500;
 
+            if (s.BatchSummarizeSize < 1) s.BatchSummarizeSize = 1;
+            else if (s.BatchSummarizeSize > 10) s.BatchSummarizeSize = 10;
+
             if (s.FeedRefreshIntervalMinutes <= 0) s.FeedRefreshIntervalMinutes = 15;
             if (s.MaxArticlesPerFeed <= 0) s.MaxArticlesPerFeed = 50;
             if (s.ArticleRetentionDays <= 0) s.ArticleRetentionDays = 3;
+            if (s.TelemetryRetentionDays < 7 || s.TelemetryRetentionDays > 3650) s.TelemetryRetentionDays = 365;
 
             if (string.IsNullOrWhiteSpace(s.SystemPrompt) || s.SystemPrompt.Contains("Priority", StringComparison.OrdinalIgnoreCase))
             {
                 s.SystemPrompt = AppSettings.CreateDefault().SystemPrompt;
+            }
+            if (string.IsNullOrWhiteSpace(s.AskMoreSystemPrompt))
+            {
+                s.AskMoreSystemPrompt = AppSettings.CreateDefault().AskMoreSystemPrompt;
             }
 
             if (s.ColumnWidthTitle < 40) s.ColumnWidthTitle = 195;
             if (s.ColumnWidthSource < 30) s.ColumnWidthSource = 70;
             if (s.ColumnWidthDate < 30) s.ColumnWidthDate = 55;
             if (s.AiSummaryPaneHeight < 80 || s.AiSummaryPaneHeight > 1200) s.AiSummaryPaneHeight = 200;
+
+            s.RecommendationBalance = RecommendationBalanceModes.Normalize(s.RecommendationBalance);
+            var parsedOrder = HeadlineSortModeHelper.ParseOrDefault(s.HeadlineSortOrder);
+            if (!s.EnableRecommendations && parsedOrder == HeadlineSortMode.Recommended)
+            {
+                parsedOrder = HeadlineSortMode.DateDesc;
+            }
+            s.HeadlineSortOrder = parsedOrder.ToString();
 
             return s;
         }
@@ -163,10 +181,26 @@ namespace KerkenezNews.Services
                 ShortcutService.RemoveShortcuts();
                 UninstallRegistrationService.Unregister();
 
+                // Clean only KerkenezNews app data folder (%APPDATA%\Kerkenez\news)
                 if (Directory.Exists(AppDataFolder))
                 {
                     Directory.Delete(AppDataFolder, true);
                 }
+
+                // Clean empty parent suite directory ONLY if no other Kerkenez apps/files exist
+                try
+                {
+                    if (Directory.Exists(SuiteFolder) &&
+                        Directory.GetDirectories(SuiteFolder).Length == 0 &&
+                        Directory.GetFiles(SuiteFolder).Length == 0)
+                    {
+                        Directory.Delete(SuiteFolder, false);
+                    }
+                }
+                catch { }
+
+                // Clean Temp folder (%TEMP%\Kerkenez\news)
+                CleanTempFolder();
             }
             catch
             {

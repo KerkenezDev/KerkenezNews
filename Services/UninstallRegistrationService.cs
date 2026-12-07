@@ -29,6 +29,29 @@ namespace KerkenezNews.Services
                 key.SetValue("QuietUninstallString", $"\"{exePath}\" --uninstall --quiet", RegistryValueKind.String);
                 key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                key.SetValue("Comments", "Local-first news feed reader with optional AI briefing", RegistryValueKind.String);
+
+                // InstallDate (only set if not already present)
+                if (key.GetValue("InstallDate") == null)
+                {
+                    key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
+                }
+
+                // Estimated size in KB for Windows Settings / Add & Remove Programs
+                try
+                {
+                    if (Directory.Exists(appDir))
+                    {
+                        var dirInfo = new DirectoryInfo(appDir);
+                        long totalBytes = 0;
+                        foreach (var f in dirInfo.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+                        {
+                            totalBytes += f.Length;
+                        }
+                        key.SetValue("EstimatedSize", (int)(totalBytes / 1024), RegistryValueKind.DWord);
+                    }
+                }
+                catch { }
             }
             catch (Exception ex)
             {

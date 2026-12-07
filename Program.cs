@@ -43,8 +43,11 @@ namespace KerkenezNews
                 return;
             }
 
-            // Always ensure application registration in HKCU Uninstall key is updated
+            // Always ensure application registration in HKCU Uninstall key is updated (auto-healed)
             UninstallRegistrationService.RegisterOrUpdate();
+
+            // Auto-heal existing Desktop and Start Menu shortcuts if they exist (never recreate deleted ones)
+            ShortcutService.HealExistingShortcuts();
 
             // 2. Normal Execution (Main GUI Application) with single instance mutex
             RunMainUiMode();
@@ -129,25 +132,32 @@ namespace KerkenezNews
 
         private static void HandleUninstall(bool isQuiet)
         {
-            if (isQuiet)
+            if (!isQuiet)
             {
-                try { ConfigService.Uninstall(); } catch { }
-                return;
+                var res = MessageBox.Show(
+                    "Are you sure you want to uninstall Kerkenez News?\n\nThis will remove Desktop and Start Menu shortcuts, Windows Add/Remove Programs registration, and delete all configuration and cached data from %APPDATA%\\Kerkenez\\news.\n\nOther Kerkenez applications and data will not be affected.",
+                    "Uninstall Kerkenez News",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+
+                if (res != DialogResult.Yes) return;
             }
 
-            var res = MessageBox.Show(
-                "Are you sure you want to uninstall Kerkenez News?\n\nThis will remove Desktop and Start Menu shortcuts, Windows Add/Remove Programs registration, and delete all configuration and cached data from %APPDATA%\\Kerkenez\\news.",
-                "Uninstall Kerkenez News",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
+            bool success = ConfigService.Uninstall();
 
-            if (res == DialogResult.Yes)
+            // Safely delete this application's installation folder if not running in development workspace
+            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+            if (!IsDevelopmentDirectory(appDir))
             {
-                bool success = ConfigService.Uninstall();
+                ScheduleAppDirectoryCleanup(appDir);
+            }
+
+            if (!isQuiet)
+            {
                 if (success)
                 {
                     MessageBox.Show(
-                        "Kerkenez News shortcuts, Windows Add/Remove registration, configuration, and cached data have been successfully removed.",
+                        "Kerkenez News has been successfully uninstalled from your computer.",
                         "Uninstall Complete",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
@@ -155,11 +165,49 @@ namespace KerkenezNews
                 else
                 {
                     MessageBox.Show(
-                        "Failed to completely remove all configuration files or shortcuts.",
+                        "Kerkenez News was uninstalled, but some temporary files could not be removed.",
                         "Uninstall Warning",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
                 }
+            }
+        }
+
+        private static bool IsDevelopmentDirectory(string dir)
+        {
+            try
+            {
+                if (Directory.Exists(Path.Combine(dir, ".git")) ||
+                    Directory.Exists(Path.Combine(dir, "..", ".git")) ||
+                    Directory.Exists(Path.Combine(dir, "..", "..", ".git")) ||
+                    Directory.GetFiles(dir, "*.csproj").Length > 0 ||
+                    Directory.GetFiles(Path.Combine(dir, ".."), "*.csproj").Length > 0)
+                {
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void ScheduleAppDirectoryCleanup(string appDir)
+        {
+            try
+            {
+                // Only delete this application's specific folder, never parent folders where other Kerkenez apps might reside
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c timeout /t 2 /nobreak > NUL & rmdir /s /q \"{appDir}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Uninstall] Error scheduling cleanup: {ex.Message}");
             }
         }
     }

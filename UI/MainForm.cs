@@ -19,6 +19,8 @@ namespace KerkenezNews.UI
         private readonly FeedParserService _parserService;
         private readonly LlamaServerManager _llamaManager;
         private readonly LlmSummarizerService _llmService;
+        private TelemetryService? _telemetryService;
+        private NewsRecommendationService? _recommendationService;
 
         private SidebarNav _sidebar = null!;
         private Panel _contentPanel = null!;
@@ -173,17 +175,19 @@ namespace KerkenezNews.UI
             // 2. Logs View
             _logsView = new LogsView();
             var logger = new Progress<string>(msg => _logsView.AppendLog(msg));
+            _telemetryService = new TelemetryService(_configService, logger);
+            _recommendationService = new NewsRecommendationService(_telemetryService, _configService, logger);
 
             // 3. Tab Views
-            _headlinesView = new HeadlinesView(_configService, _storageService, _parserService, _llamaManager, _llmService, logger);
+            _headlinesView = new HeadlinesView(_configService, _storageService, _parserService, _llamaManager, _llmService, logger, _telemetryService, _recommendationService);
             _headlinesView.StatusUpdated += (status, vram) => UpdateStatusStrip(status, vram);
 
-            _feedsView = new FeedsView(_storageService, _parserService, logger);
+            _feedsView = new FeedsView(_storageService, _parserService, logger, _telemetryService);
             _feedsView.FeedsChanged += () => UpdateMetrics();
 
-            _savedView = new SavedArticlesView(_storageService);
+            _savedView = new SavedArticlesView(_storageService, _telemetryService);
 
-            _settingsView = new SettingsView(_configService, _llmService, logger, _llamaManager);
+            _settingsView = new SettingsView(_configService, _llmService, logger, _llamaManager, _telemetryService, _recommendationService);
             _settingsView.SettingsSaved += () =>
             {
                 _headlinesView.ApplyAiModeLayout();
@@ -354,7 +358,9 @@ namespace KerkenezNews.UI
             }
             catch { }
 
+            _headlinesView.FinalizeTelemetrySession();
             _headlinesView.CancelOperations();
+            _telemetryService?.FlushAndShutdown();
 
             if (this.WindowState == FormWindowState.Normal && this.Width >= 960 && this.Height >= 540)
             {
@@ -379,7 +385,10 @@ namespace KerkenezNews.UI
         {
             if (disposing)
             {
+                _headlinesView?.FinalizeTelemetrySession();
                 _headlinesView?.CancelOperations();
+                _recommendationService?.Dispose();
+                _telemetryService?.Dispose();
                 _llamaManager?.Dispose();
                 ConfigService.CleanTempFolder();
             }

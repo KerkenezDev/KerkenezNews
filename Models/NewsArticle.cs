@@ -55,4 +55,10 @@ namespace KerkenezNews.Models
             _ => ""
         };
     }
+
+    public class ArticleLink
+    {
+        public string Text { get; set; } = string.Empty;
+        public string Url { get; set; } = string.Empty;
+    }
 }

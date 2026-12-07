@@ -12,15 +12,17 @@ namespace KerkenezNews.UI.Tabs
     public class SavedArticlesView : UserControl
     {
         private readonly FeedStorageService _storageService;
+        private readonly TelemetryService? _telemetryService;
 
         private Label _lblHeader = null!;
         private ListView _lvSaved = null!;
         private Button _btnRemove = null!;
         private Button _btnOpenBrowser = null!;
 
-        public SavedArticlesView(FeedStorageService storageService)
+        public SavedArticlesView(FeedStorageService storageService, TelemetryService? telemetryService = null)
         {
             _storageService = storageService;
+            _telemetryService = telemetryService;
 
             InitializeComponent();
             LoadSavedArticles();
@@ -71,7 +73,8 @@ namespace KerkenezNews.UI.Tabs
                 AutoSize = true,
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 30, 30),
-                Padding = new Padding(0, (int)(4 * scale), 0, 0)
+                Padding = new Padding(0, (int)(4 * scale), 0, 0),
+                UseMnemonic = false
             };
 
             var actionsFlow = new FlowLayoutPanel
@@ -94,7 +97,13 @@ namespace KerkenezNews.UI.Tabs
             {
                 if (_lvSaved.SelectedItems.Count > 0 && _lvSaved.SelectedItems[0].Tag is NewsArticle article && !string.IsNullOrWhiteSpace(article.Url))
                 {
-                    try { Process.Start(new ProcessStartInfo(article.Url) { UseShellExecute = true }); } catch { }
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(article.Url) { UseShellExecute = true });
+                        var feedCat = _storageService.GetFeeds().FirstOrDefault(f => f.Id == article.FeedId)?.Category.ToString() ?? string.Empty;
+                        _telemetryService?.RecordOpenInBrowser(article, feedCat, fromSavedView: true);
+                    }
+                    catch { }
                 }
             };
 
@@ -112,6 +121,8 @@ namespace KerkenezNews.UI.Tabs
                 {
                     article.IsBookmarked = false;
                     _storageService.UpdateArticle(article);
+                    var feedCat = _storageService.GetFeeds().FirstOrDefault(f => f.Id == article.FeedId)?.Category.ToString() ?? string.Empty;
+                    _telemetryService?.RecordBookmarkToggled(article, isBookmarked: false, feedCat, fromSavedView: true);
                     LoadSavedArticles();
                 }
             };

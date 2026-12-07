@@ -27,9 +27,9 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadRefresh] = "Refresh Feeds";
             Strings[StringKeys.HeadRefreshTip] = "Fetch latest articles from all enabled feeds (Ctrl+R)";
             Strings[StringKeys.HeadSummarizeAll] = "Summarize All";
-            Strings[StringKeys.HeadSummarizeAllTip] = "Generate AI executive briefs for unread articles";
+            Strings[StringKeys.HeadSummarizeAllTip] = "Summarize all unsummarized articles in the current feed";
             Strings[StringKeys.HeadCopySummary] = "Copy Brief";
-            Strings[StringKeys.HeadCopySummaryTip] = "Copy AI executive summary to clipboard";
+            Strings[StringKeys.HeadCopySummaryTip] = "Copy AI summary to clipboard";
             Strings[StringKeys.HeadExport] = "Export";
             Strings[StringKeys.HeadExportTip] = "Export article or summary to file";
             Strings[StringKeys.HeadOpenBrowser] = "Open in Browser";
@@ -62,18 +62,58 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadLoadFullStoryTip] = "Extract complete article text from the publisher web page";
 
             // AI Summary Card
-            Strings[StringKeys.HeadAiSummaryTitle] = "AI Executive Brief";
+            Strings[StringKeys.HeadAiSummaryTitle] = "AI Summary";
             Strings[StringKeys.HeadAiSummaryHint] = "AI generated";
             Strings[StringKeys.HeadFetchingFullStory] = "[Fetching full web story in background...]";
-            Strings[StringKeys.HeadAiSummaryPlaceholder] = "Select an article to view or generate an AI executive summary...";
-            Strings[StringKeys.HeadAiSummarizing] = "Generating AI executive brief...";
+            Strings[StringKeys.HeadAiSummaryPlaceholder] = "Select an article to view or generate an AI summary...";
+            Strings[StringKeys.HeadAiSummarizing] = "Generating AI summary...";
             Strings[StringKeys.HeadAiTakeaways] = "Key Takeaways";
-            Strings[StringKeys.HeadAiImpact] = "Context & Strategic Impact";
+            Strings[StringKeys.HeadAiImpact] = "Context and Strategic Impact";
             Strings[StringKeys.HeadAiPriorityHigh] = "Breaking / Urgent";
             Strings[StringKeys.HeadAiPriorityNormal] = "Standard News";
             Strings[StringKeys.HeadAiPriorityLow] = "Minor / Digest";
             Strings[StringKeys.HeadAiBtnRegenerate] = "Re-summarize";
-            Strings[StringKeys.HeadAiResummarizeTip] = "Re-generate AI executive summary for this article";
+            Strings[StringKeys.HeadAiResummarizeTip] = "Re-generate AI summary for this article";
+            Strings[StringKeys.HeadBtnAskMore] = "Ask More";
+            Strings[StringKeys.HeadTipAskMore] = "Ask More: Ask the AI questions about this article";
+            Strings[StringKeys.HeadSummarizeAllDone] = "Finished summarizing {0} article(s).";
+            Strings[StringKeys.HeadSummarizeAllNone] = "All articles in this feed are already summarized.";
+            Strings[StringKeys.HeadCategoryFilterTip] = "Filter headlines by RSS feed category";
+            Strings[StringKeys.HeadOrderTip] = "Choose headline ordering (remembered automatically)";
+            Strings[StringKeys.HeadOrderRecommended] = "Order: Recommended";
+            Strings[StringKeys.HeadOrderDateDesc] = "Order: Latest First";
+            Strings[StringKeys.HeadOrderDateAsc] = "Order: Oldest First";
+            Strings[StringKeys.HeadOrderTitleAsc] = "Order: Headline (A–Z)";
+            Strings[StringKeys.HeadOrderTitleDesc] = "Order: Headline (Z–A)";
+            Strings[StringKeys.HeadOrderSourceAsc] = "Order: Source (A–Z)";
+            Strings[StringKeys.HeadOrderSourceDesc] = "Order: Source (Z–A)";
+            Strings[StringKeys.HeadSummaryBoxRateLimitTip] = "Cloud API rate limit (RPM cap) reached. Summarization paused and will automatically resume in {0}s ({1}/{2} completed). You can continue reading articles in the meantime.";
+            Strings[StringKeys.HeadSummaryBoxRateLimitWait] = "⏳ Waiting for Cloud API rate limit to cool down... (Resuming in {0}s)";
+            Strings[StringKeys.HeadRateLimitDailyQuotaExhausted] = "Cloud API daily quota exceeded. Summarization paused. {0} articles were saved.\n\n💡 Tip: You can increase 'Batch Processing' in Settings (e.g. 5 articles per request) to use significantly fewer requests.";
+            Strings[StringKeys.StatusRateLimitCooldown] = "⏳ Cloud rate limit reached (429) — cooling down... Resuming in {0}s ({1}/{2} summarized)";
+
+            // Ask More Article Q&A Popup
+            Strings[StringKeys.AskMoreTitle] = "Ask More";
+            Strings[StringKeys.AskMorePromptLabel] = "What would you like to ask about this article?";
+            Strings[StringKeys.AskMoreInputPlaceholder] = "Ask a question about this article... (Enter to ask, Shift+Enter for new line)";
+            Strings[StringKeys.AskMoreBtnAsk] = "Ask";
+            Strings[StringKeys.AskMoreBtnCancel] = "Cancel";
+            Strings[StringKeys.AskMoreAnswerHeader] = "AI Answer";
+            Strings[StringKeys.AskMoreAnswerPlaceholder] = "Ask a question above to get an answer based on this article.";
+            Strings[StringKeys.AskMoreThinking] = "Analyzing article and generating answer...";
+            Strings[StringKeys.AskMoreStartingModel] = "Starting local LLM server...";
+            Strings[StringKeys.AskMoreWaitingQueue] = "Waiting for current AI task to finish...";
+            Strings[StringKeys.AskMoreBtnCopy] = "Copy";
+            Strings[StringKeys.AskMoreCopied] = "Copied!";
+            Strings[StringKeys.AskMoreAiDisabled] = "AI is currently disabled (No AI mode or Battery Saver active). Enable an AI backend in Settings to use Ask More.";
+            Strings[StringKeys.AskMoreBtnMoreQuestions] = "Have more questions?";
+            Strings[StringKeys.AskMoreGenerating] = "Generating";
+            Strings[StringKeys.AskMoreBtnStop] = "Stop";
+            Strings[StringKeys.AskMoreTipStop] = "Click to stop generation";
+            Strings[StringKeys.AskMoreTipRetry] = "Retry";
+            Strings[StringKeys.AskMoreTipCopy] = "Copy answer";
+            Strings[StringKeys.AskMoreChatPlaceholder] = "Ask a follow-up question about this article... (Enter to send, Shift+Enter for new line)";
+            Strings[StringKeys.AskMoreStopped] = "Generation stopped.";
 
             // Feeds View
             Strings[StringKeys.FeedsTitle] = "Followed News Feeds";
@@ -109,21 +149,21 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.FeedDlgInvalid] = "Could not validate feed: {0}";
 
             // Saved Articles View
-            Strings[StringKeys.SavedTitle] = "Saved & Bookmarked Articles";
+            Strings[StringKeys.SavedTitle] = "Saved and Bookmarked Articles";
             Strings[StringKeys.SavedEmpty] = "No saved articles yet. Bookmark articles from the Headlines view to read them offline.";
             Strings[StringKeys.SavedRemove] = "Remove from Saved";
 
             // Logs View
-            Strings[StringKeys.LogsTitle] = "Live Activity & System Logs";
+            Strings[StringKeys.LogsTitle] = "Live Activity and System Logs";
             Strings[StringKeys.LogsClear] = "Clear Logs";
             Strings[StringKeys.LogsCopy] = "Copy Logs";
 
             // Settings View
-            Strings[StringKeys.SettingsSecLlm] = "AI Backend & Local LLM";
+            Strings[StringKeys.SettingsSecLlm] = "AI Backend and Local LLM";
             Strings[StringKeys.SettingsBackend] = "Inference Engine:";
             Strings[StringKeys.SettingsBackendLlama] = "llama.cpp (Local GGUF)";
             Strings[StringKeys.SettingsBackendOllama] = "Ollama (Local REST)";
-            Strings[StringKeys.SettingsBackendCloud] = "Cloud APIs (OpenAI / Groq)";
+            Strings[StringKeys.SettingsBackendCloud] = "Cloud APIs (Gemini / OpenAI / Groq)";
             Strings[StringKeys.SettingsBackendNoAi] = "No AI (Disabled / Classic)";
             Strings[StringKeys.SettingsWarnTitle] = "llama.cpp Server Configuration";
             Strings[StringKeys.SettingsWarnDesc] = "Runs local GGUF models via llama-server with zero cloud transmission. Requires llama-server.exe in PATH or application directory.";
@@ -152,43 +192,45 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsTempDesc] = "Lower = more factual and deterministic (0.1 - 0.3 recommended for executive summaries).";
             Strings[StringKeys.SettingsTokens] = "Max Generation Tokens:";
             Strings[StringKeys.SettingsTokensDesc] = "Maximum token limit for generated executive brief (default 350).";
-            Strings[StringKeys.SettingsSummaryCharsHeader] = "Max Article Characters to Send to AI:";
-            Strings[StringKeys.SettingsSummaryCharsDesc] = "Controls maximum length of article body passed to the LLM (0 = Unlimited). Higher values capture longer articles but require larger context window.";
+            Strings[StringKeys.SettingsSummaryCharsHeader] = "Max Article Characters to Send to AI (Per Article):";
+            Strings[StringKeys.SettingsSummaryCharsDesc] = "Controls maximum length of article body passed to the LLM per article (0 = Unlimited). In batch mode, each article receives this character allocation individually.";
             Strings[StringKeys.SettingsCharPresets] = "Quick Presets:";
-            Strings[StringKeys.SettingsSecBattery] = "Power & Battery Management";
+            Strings[StringKeys.SettingsBatchSummarizeSize] = "Batch Summarize (Cloud RPM Optimization):";
+            Strings[StringKeys.SettingsBatchSummarizeTip] = "Recommended for Cloud APIs (e.g. Gemini, OpenAI). Higher batch sizes send multiple articles in a single prompt to bypass Cloud RPM limits (such as Gemini's 15 RPM free-tier cap), but individual summaries will appear in the UI only once the entire batch completes.";
+            Strings[StringKeys.SettingsSecBattery] = "Power and Battery Management";
             Strings[StringKeys.SettingsBatteryDesc] = "Automatically shut down local LLM and switch to No-AI mode when laptop runs on battery power to conserve battery.";
             Strings[StringKeys.SettingsBatteryActiveBadge] = "⚡ Battery Saver Active (Running on Battery - AI Suspended)";
             Strings[StringKeys.SettingsBatteryAcBadge] = "🔌 Plugged In (AC Power - Full AI Enabled)";
             Strings[StringKeys.SettingsTestLlm] = "Test LLM Connection";
             Strings[StringKeys.SettingsTestLlmSuccess] = "LLM response received successfully in {0}ms! Model: {1}";
             Strings[StringKeys.SettingsTestLlmFailed] = "LLM Connection Test Failed: {0}";
-            Strings[StringKeys.SettingsSecFeeds] = "Feeds & Content Management";
+            Strings[StringKeys.SettingsSecFeeds] = "Feeds and Content Management";
             Strings[StringKeys.SettingsFeedInterval] = "Background Refresh Interval:";
             Strings[StringKeys.SettingsMaxArticles] = "Max Articles to Keep Per Feed:";
-            Strings[StringKeys.SettingsArticleRetention] = "Article & Summary Retention (Days):";
+            Strings[StringKeys.SettingsArticleRetention] = "Article and Summary Retention (Days):";
             Strings[StringKeys.SettingsArticleRetentionHelp] = "Prunes articles older than selected days. Bookmarked articles and their summaries are kept forever.";
             Strings[StringKeys.SettingsOnlyUnread] = "Show only unread articles in Headlines list";
             Strings[StringKeys.SettingsAutoMarkRead] = "Automatically mark article as read when selected";
             Strings[StringKeys.SettingsFetchFullWeb] = "Automatically scrape and extract full web article content when feed only provides snippets";
             Strings[StringKeys.SettingsAutoSummarizeOnOpen] = "Automatically generate AI brief when an article is opened";
-            Strings[StringKeys.SettingsSecLanguage] = "Language & Region";
+            Strings[StringKeys.SettingsSecLanguage] = "Language and Region";
             Strings[StringKeys.SettingsLanguageDesc] = "Choose application language. Changes apply immediately across the interface.";
-            Strings[StringKeys.SettingsSecUi] = "UI & Window Scaling";
+            Strings[StringKeys.SettingsSecUi] = "UI and Window Scaling";
             Strings[StringKeys.SettingsScalingHeader] = "Window Dimensions Scaling:";
             Strings[StringKeys.SettingsScalingDesc] = "Scales initial window size relative to your screen working area.";
             Strings[StringKeys.SettingsWidth] = "Width Scale (%):";
             Strings[StringKeys.SettingsHeight] = "Height Scale (%):";
             Strings[StringKeys.SettingsHeadlinesWidth] = "Headlines Right Bar (px):";
-            Strings[StringKeys.SettingsAiSummaryHeight] = "AI Executive Summary Height (px):";
+            Strings[StringKeys.SettingsAiSummaryHeight] = "AI Summary Height (px):";
             Strings[StringKeys.SettingsLayoutPresets] = "Window Presets:";
             Strings[StringKeys.SettingsPresetDefault] = "Default (60% × 56%)";
             Strings[StringKeys.SettingsPresetCompact] = "Compact (50% × 50%)";
             Strings[StringKeys.SettingsPresetLarge] = "Large (75% × 70%)";
             Strings[StringKeys.SettingsPresetMax] = "Near Max (90% × 85%)";
             Strings[StringKeys.SettingsCollapseSidebar] = "Collapse left sidebar navigation rail by default";
-            Strings[StringKeys.SettingsCreateShortcuts] = "Create Desktop & Start Menu Shortcuts";
+            Strings[StringKeys.SettingsCreateShortcuts] = "Create Desktop and Start Menu Shortcuts";
             Strings[StringKeys.SettingsShortcutsCreated] = "Desktop and Start Menu shortcuts were successfully created!";
-            Strings[StringKeys.SettingsSecTray] = "System Tray & Notifications";
+            Strings[StringKeys.SettingsSecTray] = "System Tray and Notifications";
             Strings[StringKeys.SettingsAlwaysKeepOn] = "Always keep active in background (minimize to system tray when closed)";
             Strings[StringKeys.SettingsEnableTrayNotifs] = "Display Windows Action Center notifications for breaking news";
             Strings[StringKeys.SettingsTrayInterval] = "Background Sync Interval (Minutes):";
@@ -198,9 +240,35 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsDaemonStopped] = "Background Daemon is stopped.";
             Strings[StringKeys.SettingsSecPrompt] = "AI News Briefing System Prompt";
             Strings[StringKeys.SettingsResetPrompt] = "Reset to Default Prompt";
+            Strings[StringKeys.SettingsSecAskMorePrompt] = "AI \"Ask More\" System Prompt";
+            Strings[StringKeys.SettingsAskMorePromptDesc] = "System prompt used when asking follow-up questions about an article in the Ask More popup (runs at minimal temperature for strict article-grounded answers).";
+            Strings[StringKeys.SettingsResetAskMorePrompt] = "Reset to Default Prompt";
             Strings[StringKeys.SettingsSave] = "Save Settings";
             Strings[StringKeys.SettingsReset] = "Revert Changes";
             Strings[StringKeys.SettingsSavedNotice] = "Settings saved successfully!";
+
+            // Recommendations & Local Telemetry Settings
+            Strings[StringKeys.SettingsSecRecommendations] = "Recommendations & Local Telemetry";
+            Strings[StringKeys.SettingsEnableRecommendations] = "Enable personalized Recommended ordering";
+            Strings[StringKeys.SettingsRecommendationsHelp] = "Ranks headlines locally using your encrypted reading history, balancing top relevant news with timely fillers and discovery experiments.";
+            Strings[StringKeys.SettingsRecommendationBalance] = "Feed Balance & Exploration:";
+            Strings[StringKeys.SettingsBalanceFocused] = "Focused (More top relevant, fewer fillers)";
+            Strings[StringKeys.SettingsBalanceBalanced] = "Balanced (Recommended mix of relevant & variety)";
+            Strings[StringKeys.SettingsBalanceExploratory] = "Exploratory (More discovery & cross-topic variety)";
+            Strings[StringKeys.SettingsRecommendPrioritizeUnread] = "Keep unread news above already-read articles in Recommended order";
+            Strings[StringKeys.SettingsRecommendDiversityGuard] = "Limit repeated sources and near-duplicate headlines back-to-back";
+            Strings[StringKeys.SettingsRecommendProfileStats] = "Learning profile: {0} ({1} signal(s), {2} tracked topic(s))";
+            Strings[StringKeys.SettingsRecommendStageCold] = "Cold Start";
+            Strings[StringKeys.SettingsRecommendStageLearning] = "Learning ({0}%)";
+            Strings[StringKeys.SettingsRecommendStagePersonalized] = "Personalized ({0}%)";
+            Strings[StringKeys.SettingsEnableTelemetry] = "Collect local reading & engagement signals for future news ranking algorithms";
+            Strings[StringKeys.SettingsTelemetryHelp] = "Stored exclusively on your PC inside %APPDATA%\\Kerkenez\\news\\telemetry, encrypted with AES-256-GCM using a DPAPI-protected key (telemetry.key). Never uploaded.";
+            Strings[StringKeys.SettingsTelemetryRetention] = "Telemetry Retention (Days):";
+            Strings[StringKeys.SettingsTelemetryStats] = "Encrypted store: {0} record(s) in {1} batch(es) across {2} file(s) ({3})";
+            Strings[StringKeys.SettingsTelemetryStatsEmpty] = "Encrypted store: No telemetry records stored yet.";
+            Strings[StringKeys.SettingsTelemetryClearBtn] = "Clear Telemetry & Reset Learning";
+            Strings[StringKeys.SettingsTelemetryClearConfirm] = "Permanently delete all locally stored encrypted telemetry records and reset learned recommendation preferences?";
+            Strings[StringKeys.SettingsTelemetryClearedNotice] = "All local telemetry records and learned preferences have been cleared.";
 
             // Status Strip
             Strings[StringKeys.StatusStartingUp] = "Initializing Kerkenez News...";
@@ -211,6 +279,7 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.StatusSummarizing] = "Summarizing: {0}...";
             Strings[StringKeys.StatusVramFree] = "VRAM Free";
             Strings[StringKeys.StatusModelLoaded] = "Model Loaded";
+            Strings[StringKeys.StatusModelLoadFailed] = "Model could not be loaded";
             Strings[StringKeys.StatusOnDemandVram] = "On-Demand VRAM";
             Strings[StringKeys.StatusOllamaActive] = "Ollama Active";
             Strings[StringKeys.StatusCloudActive] = "Cloud Active";

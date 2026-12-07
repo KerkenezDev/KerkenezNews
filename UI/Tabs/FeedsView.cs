@@ -15,6 +15,7 @@ namespace KerkenezNews.UI.Tabs
         private readonly FeedStorageService _storageService;
         private readonly FeedParserService _parserService;
         private readonly IProgress<string>? _logger;
+        private readonly TelemetryService? _telemetryService;
 
         private Panel _topBar = null!;
         private Button _btnAdd = null!;
@@ -29,11 +30,16 @@ namespace KerkenezNews.UI.Tabs
 
         public event Action? FeedsChanged;
 
-        public FeedsView(FeedStorageService storageService, FeedParserService parserService, IProgress<string>? logger = null)
+        public FeedsView(
+            FeedStorageService storageService,
+            FeedParserService parserService,
+            IProgress<string>? logger = null,
+            TelemetryService? telemetryService = null)
         {
             _storageService = storageService;
             _parserService = parserService;
             _logger = logger;
+            _telemetryService = telemetryService;
 
             InitializeComponent();
             LoadFeeds();
@@ -284,6 +290,7 @@ namespace KerkenezNews.UI.Tabs
         {
             feed.IsEnabled = !feed.IsEnabled;
             _storageService.UpdateFeed(feed);
+            _telemetryService?.RecordFeedAction(feed, feed.IsEnabled ? TelemetryExplicitActions.FeedResumed : TelemetryExplicitActions.FeedPaused);
             _logger?.Report($"[Feeds] Feed '{feed.Name}' {(feed.IsEnabled ? "enabled (Active)" : "disabled (Paused)")}.");
 
             item.Text = feed.IsEnabled
@@ -329,6 +336,7 @@ namespace KerkenezNews.UI.Tabs
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
                 _storageService.AddFeed(dlg.ResultFeed);
+                _telemetryService?.RecordFeedAction(dlg.ResultFeed, TelemetryExplicitActions.FeedAdded);
                 _logger?.Report($"[Feeds] Added feed: '{dlg.ResultFeed.Name}' ({dlg.ResultFeed.Url}).");
                 LoadFeeds();
                 FeedsChanged?.Invoke();
@@ -377,6 +385,7 @@ namespace KerkenezNews.UI.Tabs
                 if (res == DialogResult.Yes)
                 {
                     _storageService.RemoveFeed(feed.Id);
+                    _telemetryService?.RecordFeedAction(feed, TelemetryExplicitActions.FeedRemoved);
                     _logger?.Report($"[Feeds] Removed feed: '{feed.Name}'.");
                     LoadFeeds();
                     FeedsChanged?.Invoke();

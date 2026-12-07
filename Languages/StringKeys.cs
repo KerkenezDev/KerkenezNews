@@ -69,6 +69,46 @@ namespace KerkenezNews.Languages
         public const string HeadAiPriorityLow = "HeadAiPriorityLow";
         public const string HeadAiBtnRegenerate = "HeadAiBtnRegenerate";
         public const string HeadAiResummarizeTip = "HeadAiResummarizeTip";
+        public const string HeadBtnAskMore = "HeadBtnAskMore";
+        public const string HeadTipAskMore = "HeadTipAskMore";
+        public const string HeadSummarizeAllDone = "HeadSummarizeAllDone";
+        public const string HeadSummarizeAllNone = "HeadSummarizeAllNone";
+        public const string HeadCategoryFilterTip = "HeadCategoryFilterTip";
+        public const string HeadOrderTip = "HeadOrderTip";
+        public const string HeadOrderRecommended = "HeadOrderRecommended";
+        public const string HeadOrderDateDesc = "HeadOrderDateDesc";
+        public const string HeadOrderDateAsc = "HeadOrderDateAsc";
+        public const string HeadOrderTitleAsc = "HeadOrderTitleAsc";
+        public const string HeadOrderTitleDesc = "HeadOrderTitleDesc";
+        public const string HeadOrderSourceAsc = "HeadOrderSourceAsc";
+        public const string HeadOrderSourceDesc = "HeadOrderSourceDesc";
+        public const string HeadSummaryBoxRateLimitTip = "HeadSummaryBoxRateLimitTip";
+        public const string HeadSummaryBoxRateLimitWait = "HeadSummaryBoxRateLimitWait";
+        public const string HeadRateLimitDailyQuotaExhausted = "HeadRateLimitDailyQuotaExhausted";
+        public const string StatusRateLimitCooldown = "StatusRateLimitCooldown";
+
+        // Ask More Article Q&A Popup
+        public const string AskMoreTitle = "AskMoreTitle";
+        public const string AskMorePromptLabel = "AskMorePromptLabel";
+        public const string AskMoreInputPlaceholder = "AskMoreInputPlaceholder";
+        public const string AskMoreBtnAsk = "AskMoreBtnAsk";
+        public const string AskMoreBtnCancel = "AskMoreBtnCancel";
+        public const string AskMoreAnswerHeader = "AskMoreAnswerHeader";
+        public const string AskMoreAnswerPlaceholder = "AskMoreAnswerPlaceholder";
+        public const string AskMoreThinking = "AskMoreThinking";
+        public const string AskMoreStartingModel = "AskMoreStartingModel";
+        public const string AskMoreWaitingQueue = "AskMoreWaitingQueue";
+        public const string AskMoreBtnCopy = "AskMoreBtnCopy";
+        public const string AskMoreCopied = "AskMoreCopied";
+        public const string AskMoreAiDisabled = "AskMoreAiDisabled";
+        public const string AskMoreBtnMoreQuestions = "AskMoreBtnMoreQuestions";
+        public const string AskMoreGenerating = "AskMoreGenerating";
+        public const string AskMoreBtnStop = "AskMoreBtnStop";
+        public const string AskMoreTipStop = "AskMoreTipStop";
+        public const string AskMoreTipRetry = "AskMoreTipRetry";
+        public const string AskMoreTipCopy = "AskMoreTipCopy";
+        public const string AskMoreChatPlaceholder = "AskMoreChatPlaceholder";
+        public const string AskMoreStopped = "AskMoreStopped";
 
         // Feeds View
         public const string FeedsTitle = "FeedsTitle";
@@ -150,6 +190,8 @@ namespace KerkenezNews.Languages
         public const string SettingsSummaryCharsHeader = "SettingsSummaryCharsHeader";
         public const string SettingsSummaryCharsDesc = "SettingsSummaryCharsDesc";
         public const string SettingsCharPresets = "SettingsCharPresets";
+        public const string SettingsBatchSummarizeSize = "SettingsBatchSummarizeSize";
+        public const string SettingsBatchSummarizeTip = "SettingsBatchSummarizeTip";
         public const string SettingsSecBattery = "SettingsSecBattery";
         public const string SettingsBatteryDesc = "SettingsBatteryDesc";
         public const string SettingsBatteryActiveBadge = "SettingsBatteryActiveBadge";
@@ -193,9 +235,35 @@ namespace KerkenezNews.Languages
         public const string SettingsDaemonStopped = "SettingsDaemonStopped";
         public const string SettingsSecPrompt = "SettingsSecPrompt";
         public const string SettingsResetPrompt = "SettingsResetPrompt";
+        public const string SettingsSecAskMorePrompt = "SettingsSecAskMorePrompt";
+        public const string SettingsAskMorePromptDesc = "SettingsAskMorePromptDesc";
+        public const string SettingsResetAskMorePrompt = "SettingsResetAskMorePrompt";
         public const string SettingsSave = "SettingsSave";
         public const string SettingsReset = "SettingsReset";
         public const string SettingsSavedNotice = "SettingsSavedNotice";
+
+        // Recommendations & Local Telemetry Settings
+        public const string SettingsSecRecommendations = "SettingsSecRecommendations";
+        public const string SettingsEnableRecommendations = "SettingsEnableRecommendations";
+        public const string SettingsRecommendationsHelp = "SettingsRecommendationsHelp";
+        public const string SettingsRecommendationBalance = "SettingsRecommendationBalance";
+        public const string SettingsBalanceFocused = "SettingsBalanceFocused";
+        public const string SettingsBalanceBalanced = "SettingsBalanceBalanced";
+        public const string SettingsBalanceExploratory = "SettingsBalanceExploratory";
+        public const string SettingsRecommendPrioritizeUnread = "SettingsRecommendPrioritizeUnread";
+        public const string SettingsRecommendDiversityGuard = "SettingsRecommendDiversityGuard";
+        public const string SettingsRecommendProfileStats = "SettingsRecommendProfileStats";
+        public const string SettingsRecommendStageCold = "SettingsRecommendStageCold";
+        public const string SettingsRecommendStageLearning = "SettingsRecommendStageLearning";
+        public const string SettingsRecommendStagePersonalized = "SettingsRecommendStagePersonalized";
+        public const string SettingsEnableTelemetry = "SettingsEnableTelemetry";
+        public const string SettingsTelemetryHelp = "SettingsTelemetryHelp";
+        public const string SettingsTelemetryRetention = "SettingsTelemetryRetention";
+        public const string SettingsTelemetryStats = "SettingsTelemetryStats";
+        public const string SettingsTelemetryStatsEmpty = "SettingsTelemetryStatsEmpty";
+        public const string SettingsTelemetryClearBtn = "SettingsTelemetryClearBtn";
+        public const string SettingsTelemetryClearConfirm = "SettingsTelemetryClearConfirm";
+        public const string SettingsTelemetryClearedNotice = "SettingsTelemetryClearedNotice";
 
         // Status Strip
         public const string StatusStartingUp = "StatusStartingUp";
@@ -206,6 +274,7 @@ namespace KerkenezNews.Languages
         public const string StatusSummarizing = "StatusSummarizing";
         public const string StatusVramFree = "StatusVramFree";
         public const string StatusModelLoaded = "StatusModelLoaded";
+        public const string StatusModelLoadFailed = "StatusModelLoadFailed";
         public const string StatusOnDemandVram = "StatusOnDemandVram";
         public const string StatusOllamaActive = "StatusOllamaActive";
         public const string StatusCloudActive = "StatusCloudActive";

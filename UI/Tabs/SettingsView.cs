@@ -24,6 +24,8 @@ namespace KerkenezNews.UI.Tabs
         private Label _lblSecLang = null!;
         private Label _lblSecUi = null!;
         private Label _lblSecPrompt = null!;
+        private Label _lblSecAskMorePrompt = null!;
+        private Label _lblAskMorePromptDesc = null!;
 
         private FlowLayoutPanel _mainFlow = null!;
 
@@ -38,7 +40,8 @@ namespace KerkenezNews.UI.Tabs
         private FlowLayoutPanel _pnlNoAiContainer = null!;
         private FlowLayoutPanel _pnlGlobalParams = null!;
 
-        // Battery Saver
+        // Battery Saver (Reserved for Local LLMs)
+        private FlowLayoutPanel _pnlBattery = null!;
         private CheckBox _chkDisableAiOnBattery = null!;
         private Label _lblBatteryStatusBadge = null!;
 
@@ -59,6 +62,7 @@ namespace KerkenezNews.UI.Tabs
 
         // Cloud controls
         private ComboBox _cboCloudPreset = null!;
+        private bool _isPopulatingPreset = false;
         private TextBox _txtCloudUrl = null!;
         private TextBox _txtCloudApiKey = null!;
         private TextBox _txtCloudModel = null!;
@@ -71,6 +75,10 @@ namespace KerkenezNews.UI.Tabs
         private NumericUpDown _numMaxSummaryChars = null!;
         private CheckBox _chkUnlimitedArticleChars = null!;
         private CheckBox _chkAutoSummarizeOnOpen = null!;
+        private Label _lblBatchSummarize = null!;
+        private NumericUpDown _numBatchSummarizeSize = null!;
+        private Label _lblBatchSummarizeHint = null!;
+        private ToolTip _batchToolTip = null!;
 
         // Test LLM controls
         private Button _btnTestLlm = null!;
@@ -101,9 +109,30 @@ namespace KerkenezNews.UI.Tabs
         private Label _lblAiSummaryHeightTitle = null!;
         private Button _btnCreateShortcuts = null!;
 
+        // Recommendations & Local Telemetry controls
+        private FlowLayoutPanel _cardRecommendations = null!;
+        private Label _lblSecRecommendations = null!;
+        private CheckBox _chkEnableRecommendations = null!;
+        private Label _lblRecommendationsHelp = null!;
+        private Label _lblRecommendationBalanceTitle = null!;
+        private ComboBox _cboRecommendationBalance = null!;
+        private CheckBox _chkPrioritizeUnread = null!;
+        private CheckBox _chkDiversityGuard = null!;
+        private CheckBox _chkEnableTelemetry = null!;
+        private Label _lblTelemetryHelp = null!;
+        private Label _lblTelemetryRetentionTitle = null!;
+        private NumericUpDown _numTelemetryRetentionDays = null!;
+        private Label _lblRecommendProfileStats = null!;
+        private Label _lblTelemetryStats = null!;
+        private Button _btnClearTelemetry = null!;
+        private float _scale = 1.0f;
+        private int _currentCardW = 600;
+
         // Prompt controls
         private TextBox _txtPrompt = null!;
         private Button _btnResetPrompt = null!;
+        private TextBox _txtAskMorePrompt = null!;
+        private Button _btnResetAskMorePrompt = null!;
 
         // Action buttons
         private Button _btnSave = null!;
@@ -112,13 +141,23 @@ namespace KerkenezNews.UI.Tabs
         private string _selectedAiBackend = "LlamaCpp";
 
         private readonly LlamaServerManager? _llamaManager;
+        private readonly TelemetryService? _telemetryService;
+        private readonly NewsRecommendationService? _recommendationService;
 
-        public SettingsView(ConfigService configService, LlmSummarizerService llmService, IProgress<string> logger, LlamaServerManager? llamaManager = null)
+        public SettingsView(
+            ConfigService configService,
+            LlmSummarizerService llmService,
+            IProgress<string> logger,
+            LlamaServerManager? llamaManager = null,
+            TelemetryService? telemetryService = null,
+            NewsRecommendationService? recommendationService = null)
         {
             _configService = configService;
             _llmService = llmService;
             _logger = logger;
             _llamaManager = llamaManager;
+            _telemetryService = telemetryService;
+            _recommendationService = recommendationService;
 
             InitializeComponent();
             LoadSettings();
@@ -133,7 +172,8 @@ namespace KerkenezNews.UI.Tabs
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
             this.BackColor = Color.FromArgb(248, 249, 250);
 
-            float scale = this.DeviceDpi / 96f;
+            _scale = this.DeviceDpi / 96f;
+            float scale = _scale;
 
             var scrollPanel = new Panel
             {
@@ -152,7 +192,8 @@ namespace KerkenezNews.UI.Tabs
                 Margin = new Padding(0)
             };
 
-            int cardW = Math.Max((int)(500 * scale), Math.Min((int)(760 * scale), scrollPanel.ClientSize.Width - (int)(32 * scale)));
+            _currentCardW = Math.Max((int)(500 * scale), Math.Min((int)(760 * scale), scrollPanel.ClientSize.Width - (int)(32 * scale)));
+            int cardW = _currentCardW;
 
             // ==========================================
             // SECTION 1: AI BACKEND & LOCAL LLM
@@ -188,8 +229,8 @@ namespace KerkenezNews.UI.Tabs
             barBackendOptions.Controls.Add(_btnBackendNoAi);
             cardLlm.Controls.Add(barBackendOptions);
 
-            // Battery Saver Panel
-            var pnlBattery = new FlowLayoutPanel
+            // Battery Saver Panel (Reserved for local LLMs)
+            _pnlBattery = new FlowLayoutPanel
             {
                 AutoSize = true,
                 FlowDirection = FlowDirection.LeftToRight,
@@ -209,9 +250,9 @@ namespace KerkenezNews.UI.Tabs
                 Margin = new Padding(0, (int)(5 * scale), 0, 0)
             };
             UpdateBatteryNotice();
-            pnlBattery.Controls.Add(_chkDisableAiOnBattery);
-            pnlBattery.Controls.Add(_lblBatteryStatusBadge);
-            cardLlm.Controls.Add(pnlBattery);
+            _pnlBattery.Controls.Add(_chkDisableAiOnBattery);
+            _pnlBattery.Controls.Add(_lblBatteryStatusBadge);
+            cardLlm.Controls.Add(_pnlBattery);
 
             // --- 1.1 llama.cpp Container ---
             _pnlLlamaContainer = new FlowLayoutPanel
@@ -288,7 +329,7 @@ namespace KerkenezNews.UI.Tabs
             };
             _pnlCloudContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsPreset), scale));
             _cboCloudPreset = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = (int)(220 * scale) };
-            _cboCloudPreset.Items.AddRange(new object[] { "OpenAI", "Groq", "OpenRouter", "Custom" });
+            _cboCloudPreset.Items.AddRange(new object[] { "OpenAI", "Gemini", "Groq", "OpenRouter", "Custom" });
             _cboCloudPreset.SelectedIndexChanged += OnCloudPresetChanged;
             _pnlCloudContainer.Controls.Add(_cboCloudPreset);
 
@@ -346,6 +387,37 @@ namespace KerkenezNews.UI.Tabs
             rowParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsTemp), out _numTemperature, 0, 200, 20, (int)(70 * scale), scale, 0.01M, 2));
             rowParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsTokens), out _numMaxTokens, 50, 4096, 350, (int)(80 * scale), scale));
             _pnlGlobalParams.Controls.Add(rowParams);
+
+            var rowBatch = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(10 * scale), 0, 0) };
+            _lblBatchSummarize = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsBatchSummarizeSize),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(60, 60, 60),
+                Margin = new Padding(0, (int)(4 * scale), (int)(8 * scale), 0),
+                UseMnemonic = false
+            };
+            _numBatchSummarizeSize = new NumericUpDown
+            {
+                Minimum = 1,
+                Maximum = 10,
+                Value = 1,
+                Width = (int)(60 * scale)
+            };
+            rowBatch.Controls.Add(_lblBatchSummarize);
+            rowBatch.Controls.Add(_numBatchSummarizeSize);
+            _pnlGlobalParams.Controls.Add(rowBatch);
+
+            _lblBatchSummarizeHint = CreateHintLabel(Lang.T(StringKeys.SettingsBatchSummarizeTip), scale);
+            _lblBatchSummarizeHint.MaximumSize = new Size(cardW - (int)(30 * scale), 0);
+            _lblBatchSummarizeHint.Margin = new Padding(0, (int)(2 * scale), 0, (int)(8 * scale));
+            _pnlGlobalParams.Controls.Add(_lblBatchSummarizeHint);
+
+            _batchToolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 300, ReshowDelay = 150 };
+            _batchToolTip.SetToolTip(_lblBatchSummarize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
+            _batchToolTip.SetToolTip(_numBatchSummarizeSize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
+            _batchToolTip.SetToolTip(_lblBatchSummarizeHint, Lang.T(StringKeys.SettingsBatchSummarizeTip));
 
             _pnlGlobalParams.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsSummaryCharsHeader), scale));
             var pnlCharLimitsGroup = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(6 * scale)) };
@@ -547,7 +619,130 @@ namespace KerkenezNews.UI.Tabs
             _mainFlow.Controls.Add(cardUi);
 
             // ==========================================
-            // SECTION 5: SYSTEM PROMPT
+            // SECTION 5: RECOMMENDATIONS & LOCAL TELEMETRY
+            // ==========================================
+            _cardRecommendations = CreateCardPanel(cardW, scale);
+            _lblSecRecommendations = CreateSectionHeader("✨ " + Lang.T(StringKeys.SettingsSecRecommendations), scale);
+            _cardRecommendations.Controls.Add(_lblSecRecommendations);
+
+            _chkEnableRecommendations = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsEnableRecommendations),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale))
+            };
+            _cardRecommendations.Controls.Add(_chkEnableRecommendations);
+
+            _lblRecommendationsHelp = CreateHintLabel(Lang.T(StringKeys.SettingsRecommendationsHelp), scale);
+            _lblRecommendationsHelp.MaximumSize = new Size(cardW - (int)(32 * scale), 0);
+            _cardRecommendations.Controls.Add(_lblRecommendationsHelp);
+
+            _lblRecommendationBalanceTitle = CreateFieldLabel(Lang.T(StringKeys.SettingsRecommendationBalance), scale);
+            _cardRecommendations.Controls.Add(_lblRecommendationBalanceTitle);
+
+            _cboRecommendationBalance = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = (int)(340 * scale),
+                Margin = new Padding(0, 0, 0, (int)(6 * scale))
+            };
+            PopulateRecommendationBalanceCombo(RecommendationBalanceModes.Balanced);
+            _cardRecommendations.Controls.Add(_cboRecommendationBalance);
+
+            _chkPrioritizeUnread = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsRecommendPrioritizeUnread),
+                AutoSize = true,
+                Margin = new Padding(0, (int)(4 * scale), 0, 0)
+            };
+            _chkDiversityGuard = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsRecommendDiversityGuard),
+                AutoSize = true,
+                Margin = new Padding(0, (int)(4 * scale), 0, (int)(10 * scale))
+            };
+            _cardRecommendations.Controls.Add(_chkPrioritizeUnread);
+            _cardRecommendations.Controls.Add(_chkDiversityGuard);
+
+            _chkEnableRecommendations.CheckedChanged += (s, e) => UpdateRecommendationControlsEnabledState();
+
+            _chkEnableTelemetry = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsEnableTelemetry),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Margin = new Padding(0, (int)(6 * scale), 0, (int)(4 * scale))
+            };
+            _cardRecommendations.Controls.Add(_chkEnableTelemetry);
+
+            _lblTelemetryHelp = CreateHintLabel(Lang.T(StringKeys.SettingsTelemetryHelp), scale);
+            _lblTelemetryHelp.MaximumSize = new Size(cardW - (int)(32 * scale), 0);
+            _cardRecommendations.Controls.Add(_lblTelemetryHelp);
+
+            var pnlTelemetryRetention = CreateInlineNumeric(
+                Lang.T(StringKeys.SettingsTelemetryRetention),
+                out _numTelemetryRetentionDays,
+                7, 3650, 365, (int)(80 * scale), scale);
+            pnlTelemetryRetention.Margin = new Padding(0, (int)(6 * scale), 0, (int)(6 * scale));
+            if (pnlTelemetryRetention.Controls.Count > 0 && pnlTelemetryRetention.Controls[0] is Label lblTelRet)
+            {
+                _lblTelemetryRetentionTitle = lblTelRet;
+            }
+            _cardRecommendations.Controls.Add(pnlTelemetryRetention);
+
+            _lblRecommendProfileStats = new Label
+            {
+                Text = string.Empty,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(45, 70, 105),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(2 * scale)),
+                UseMnemonic = false
+            };
+            _cardRecommendations.Controls.Add(_lblRecommendProfileStats);
+
+            _lblTelemetryStats = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsTelemetryStatsEmpty),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(70, 75, 85),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(8 * scale)),
+                UseMnemonic = false
+            };
+            _cardRecommendations.Controls.Add(_lblTelemetryStats);
+
+            _btnClearTelemetry = new Button
+            {
+                Text = "🗑 " + Lang.T(StringKeys.SettingsTelemetryClearBtn),
+                AutoSize = true,
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(2 * scale))
+            };
+            _btnClearTelemetry.Click += (s, e) =>
+            {
+                if (_telemetryService == null) return;
+                var res = MessageBox.Show(
+                    this,
+                    Lang.T(StringKeys.SettingsTelemetryClearConfirm),
+                    Lang.T(StringKeys.SettingsSecRecommendations),
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+                if (res == DialogResult.Yes)
+                {
+                    _telemetryService.ClearAllTelemetryData();
+                    UpdateTelemetryStatsLabel();
+                    MessageBox.Show(this, Lang.T(StringKeys.SettingsTelemetryClearedNotice), Lang.T(StringKeys.SettingsSecRecommendations), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            _cardRecommendations.Controls.Add(_btnClearTelemetry);
+
+            _mainFlow.Controls.Add(_cardRecommendations);
+
+            // ==========================================
+            // SECTION 6: SYSTEM PROMPT
             // ==========================================
             var cardPrompt = CreateCardPanel(cardW, scale);
             _lblSecPrompt = CreateSectionHeader("🧠 " + Lang.T(StringKeys.SettingsSecPrompt), scale);
@@ -575,16 +770,56 @@ namespace KerkenezNews.UI.Tabs
             cardPrompt.Controls.Add(_btnResetPrompt);
             _mainFlow.Controls.Add(cardPrompt);
 
+            // ==========================================
+            // SECTION 6B: ASK MORE SYSTEM PROMPT
+            // ==========================================
+            var cardAskMorePrompt = CreateCardPanel(cardW, scale);
+            _lblSecAskMorePrompt = CreateSectionHeader("💬 " + Lang.T(StringKeys.SettingsSecAskMorePrompt), scale);
+            cardAskMorePrompt.Controls.Add(_lblSecAskMorePrompt);
+
+            _lblAskMorePromptDesc = CreateHintLabel(Lang.T(StringKeys.SettingsAskMorePromptDesc), scale);
+            _lblAskMorePromptDesc.MaximumSize = new Size(cardW - (int)(32 * scale), 0);
+            cardAskMorePrompt.Controls.Add(_lblAskMorePromptDesc);
+
+            _txtAskMorePrompt = new TextBox
+            {
+                Multiline = true,
+                Width = cardW - (int)(32 * scale),
+                Height = (int)(130 * scale),
+                Font = new Font("Segoe UI", 9F),
+                ScrollBars = ScrollBars.Vertical
+            };
+            cardAskMorePrompt.Controls.Add(_txtAskMorePrompt);
+
+            _btnResetAskMorePrompt = new Button
+            {
+                Text = Lang.T(StringKeys.SettingsResetAskMorePrompt),
+                AutoSize = true,
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, (int)(6 * scale), 0, (int)(4 * scale))
+            };
+            _btnResetAskMorePrompt.Click += (s, e) => _txtAskMorePrompt.Text = AppSettings.CreateDefault().AskMoreSystemPrompt;
+            cardAskMorePrompt.Controls.Add(_btnResetAskMorePrompt);
+            _mainFlow.Controls.Add(cardAskMorePrompt);
+
             // Responsive Card Resizing
             scrollPanel.Resize += (s, e) =>
             {
                 int newW = Math.Max((int)(500 * scale), Math.Min((int)(820 * scale), scrollPanel.ClientSize.Width - (int)(32 * scale)));
+                _currentCardW = newW;
                 cardLlm.Width = newW;
                 cardFeeds.Width = newW;
                 cardLang.Width = newW;
                 cardUi.Width = newW;
+                _cardRecommendations.Width = newW;
+                _lblRecommendationsHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _lblTelemetryHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
                 cardPrompt.Width = newW;
                 _txtPrompt.Width = newW - (int)(32 * scale);
+                cardAskMorePrompt.Width = newW;
+                _lblAskMorePromptDesc.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _txtAskMorePrompt.Width = newW - (int)(32 * scale);
             };
 
             // ==========================================
@@ -659,7 +894,8 @@ namespace KerkenezNews.UI.Tabs
                 AutoSize = true,
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(25, 25, 25),
-                Margin = new Padding(0, 0, 0, (int)(10 * scale))
+                Margin = new Padding(0, 0, 0, (int)(10 * scale)),
+                UseMnemonic = false
             };
         }
 
@@ -671,7 +907,8 @@ namespace KerkenezNews.UI.Tabs
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(60, 60, 60),
-                Margin = new Padding(0, (int)(8 * scale), 0, (int)(3 * scale))
+                Margin = new Padding(0, (int)(8 * scale), 0, (int)(3 * scale)),
+                UseMnemonic = false
             };
         }
 
@@ -683,7 +920,8 @@ namespace KerkenezNews.UI.Tabs
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
                 ForeColor = Color.FromArgb(120, 120, 120),
-                Margin = new Padding(0, (int)(2 * scale), 0, (int)(6 * scale))
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(6 * scale)),
+                UseMnemonic = false
             };
         }
 
@@ -725,7 +963,7 @@ namespace KerkenezNews.UI.Tabs
                 WrapContents = false,
                 Margin = new Padding(0, 0, (int)(16 * scale), 0)
             };
-            var lbl = new Label { Text = label, AutoSize = true, Font = new Font("Segoe UI", 8.5F), ForeColor = Color.FromArgb(70, 70, 70) };
+            var lbl = new Label { Text = label, AutoSize = true, Font = new Font("Segoe UI", 8.5F), ForeColor = Color.FromArgb(70, 70, 70), UseMnemonic = false };
             num = new NumericUpDown
             {
                 Minimum = min,
@@ -769,6 +1007,10 @@ namespace KerkenezNews.UI.Tabs
             _pnlCloudContainer.Visible = (backend == "Cloud");
             _pnlNoAiContainer.Visible = (backend == "None" || backend == "Disabled");
             _pnlGlobalParams.Visible = (backend != "None" && backend != "Disabled");
+            if (_pnlBattery != null)
+            {
+                _pnlBattery.Visible = (backend == "LlamaCpp" || backend == "Ollama");
+            }
         }
 
         private void OnBrowseModelClick(object? sender, EventArgs e)
@@ -787,11 +1029,18 @@ namespace KerkenezNews.UI.Tabs
 
         private void OnCloudPresetChanged(object? sender, EventArgs e)
         {
+            if (_isPopulatingPreset) return;
+
             string preset = _cboCloudPreset.SelectedItem?.ToString() ?? "";
             if (preset == "OpenAI")
             {
                 _txtCloudUrl.Text = "https://api.openai.com/v1/chat/completions";
                 _txtCloudModel.Text = "gpt-4o-mini";
+            }
+            else if (preset == "Gemini")
+            {
+                _txtCloudUrl.Text = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+                _txtCloudModel.Text = "gemini-2.5-flash";
             }
             else if (preset == "Groq")
             {
@@ -869,8 +1118,39 @@ namespace KerkenezNews.UI.Tabs
             _txtCloudApiKey.Text = s.CloudApiKey;
             _txtCloudModel.Text = s.CloudModelName;
 
+            _isPopulatingPreset = true;
+            try
+            {
+                if (s.CloudApiUrl.Contains("googleapis.com", StringComparison.OrdinalIgnoreCase) ||
+                    s.CloudModelName.Contains("gemini", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboCloudPreset.SelectedItem = "Gemini";
+                }
+                else if (s.CloudApiUrl.Contains("api.openai.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboCloudPreset.SelectedItem = "OpenAI";
+                }
+                else if (s.CloudApiUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboCloudPreset.SelectedItem = "Groq";
+                }
+                else if (s.CloudApiUrl.Contains("openrouter.ai", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboCloudPreset.SelectedItem = "OpenRouter";
+                }
+                else
+                {
+                    _cboCloudPreset.SelectedItem = "Custom";
+                }
+            }
+            finally
+            {
+                _isPopulatingPreset = false;
+            }
+
             _numTemperature.Value = Math.Clamp((decimal)s.Temperature, _numTemperature.Minimum, _numTemperature.Maximum);
             _numMaxTokens.Value = Math.Clamp(s.MaxTokens, _numMaxTokens.Minimum, _numMaxTokens.Maximum);
+            _numBatchSummarizeSize.Value = Math.Clamp(s.BatchSummarizeSize, _numBatchSummarizeSize.Minimum, _numBatchSummarizeSize.Maximum);
 
             if (s.MaxSummaryArticleChars <= 0)
             {
@@ -891,6 +1171,13 @@ namespace KerkenezNews.UI.Tabs
             _chkFetchFullWeb.Checked = s.AutoFetchFullWebContent;
             _chkAutoSummarizeOnOpen.Checked = s.AutoSummarizeOnOpen;
 
+            // Recommendations & Local Telemetry load
+            _chkEnableRecommendations.Checked = s.EnableRecommendations;
+            PopulateRecommendationBalanceCombo(RecommendationBalanceModes.Normalize(s.RecommendationBalance));
+            _chkPrioritizeUnread.Checked = s.RecommendationPrioritizeUnread;
+            _chkDiversityGuard.Checked = s.RecommendationDiversityGuard;
+            UpdateRecommendationControlsEnabledState();
+
             for (int i = 0; i < _cboLanguage.Items.Count; i++)
             {
                 if (_cboLanguage.Items[i] is ComboBoxItem item && string.Equals(item.Value, s.Language, StringComparison.OrdinalIgnoreCase))
@@ -907,7 +1194,15 @@ namespace KerkenezNews.UI.Tabs
             _numAiSummaryHeight.Value = Math.Clamp(s.AiSummaryPaneHeight, _numAiSummaryHeight.Minimum, _numAiSummaryHeight.Maximum);
 
             _txtPrompt.Text = s.SystemPrompt;
+            _txtAskMorePrompt.Text = s.AskMoreSystemPrompt;
             _lblLlmTestResult.Text = "";
+
+            if (_chkEnableTelemetry != null) _chkEnableTelemetry.Checked = s.EnableLocalTelemetry;
+            if (_numTelemetryRetentionDays != null)
+            {
+                _numTelemetryRetentionDays.Value = Math.Clamp(s.TelemetryRetentionDays, _numTelemetryRetentionDays.Minimum, _numTelemetryRetentionDays.Maximum);
+            }
+            UpdateTelemetryStatsLabel();
 
             UpdateBatteryNotice();
         }
@@ -944,6 +1239,7 @@ namespace KerkenezNews.UI.Tabs
 
             s.Temperature = (double)_numTemperature.Value;
             s.MaxTokens = (int)_numMaxTokens.Value;
+            s.BatchSummarizeSize = (int)_numBatchSummarizeSize.Value;
             s.MaxSummaryArticleChars = _chkUnlimitedArticleChars.Checked ? 0 : (int)_numMaxSummaryChars.Value;
 
             s.FeedRefreshIntervalMinutes = (int)_numFeedInterval.Value;
@@ -953,6 +1249,19 @@ namespace KerkenezNews.UI.Tabs
             s.AutoMarkAsRead = _chkAutoMarkRead.Checked;
             s.AutoFetchFullWebContent = _chkFetchFullWeb.Checked;
             s.AutoSummarizeOnOpen = _chkAutoSummarizeOnOpen.Checked;
+
+            // Recommendations save
+            s.EnableRecommendations = _chkEnableRecommendations.Checked;
+            s.RecommendationBalance = (_cboRecommendationBalance.SelectedItem is ComboBoxItem balItem)
+                ? balItem.Value
+                : RecommendationBalanceModes.Balanced;
+            s.RecommendationPrioritizeUnread = _chkPrioritizeUnread.Checked;
+            s.RecommendationDiversityGuard = _chkDiversityGuard.Checked;
+            if (!s.EnableRecommendations &&
+                string.Equals(s.HeadlineSortOrder, nameof(HeadlineSortMode.Recommended), StringComparison.OrdinalIgnoreCase))
+            {
+                s.HeadlineSortOrder = nameof(HeadlineSortMode.DateDesc);
+            }
 
             if (_cboLanguage.SelectedItem is ComboBoxItem item)
             {
@@ -967,12 +1276,48 @@ namespace KerkenezNews.UI.Tabs
             s.AiSummaryPaneHeight = (int)_numAiSummaryHeight.Value;
 
             s.SystemPrompt = _txtPrompt.Text.Trim();
+            s.AskMoreSystemPrompt = _txtAskMorePrompt.Text.Trim();
+
+            if (_chkEnableTelemetry != null) s.EnableLocalTelemetry = _chkEnableTelemetry.Checked;
+            if (_numTelemetryRetentionDays != null) s.TelemetryRetentionDays = (int)_numTelemetryRetentionDays.Value;
 
             _configService.SaveConfig(s);
-            _logger.Report($"Settings saved successfully (AI Backend: {s.AiBackend}, Interval: {s.FeedRefreshIntervalMinutes}m, MaxArticles: {s.MaxArticlesPerFeed}, Retention: {s.ArticleRetentionDays}d).");
+            UpdateTelemetryStatsLabel();
+            _logger.Report($"Settings saved successfully (AI Backend: {s.AiBackend}, Interval: {s.FeedRefreshIntervalMinutes}m, MaxArticles: {s.MaxArticlesPerFeed}, Retention: {s.ArticleRetentionDays}d, Recommendations: {s.EnableRecommendations}/{s.RecommendationBalance}, Telemetry: {s.EnableLocalTelemetry}).");
             SettingsSaved?.Invoke();
 
             MessageBox.Show(Lang.T(StringKeys.SettingsSavedNotice), "Settings Saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void PopulateRecommendationBalanceCombo(string selectedBalance)
+        {
+            if (_cboRecommendationBalance == null) return;
+            string normalized = RecommendationBalanceModes.Normalize(selectedBalance);
+
+            _cboRecommendationBalance.Items.Clear();
+            _cboRecommendationBalance.Items.Add(new ComboBoxItem(Lang.T(StringKeys.SettingsBalanceFocused), RecommendationBalanceModes.Focused));
+            _cboRecommendationBalance.Items.Add(new ComboBoxItem(Lang.T(StringKeys.SettingsBalanceBalanced), RecommendationBalanceModes.Balanced));
+            _cboRecommendationBalance.Items.Add(new ComboBoxItem(Lang.T(StringKeys.SettingsBalanceExploratory), RecommendationBalanceModes.Exploratory));
+
+            for (int i = 0; i < _cboRecommendationBalance.Items.Count; i++)
+            {
+                if (_cboRecommendationBalance.Items[i] is ComboBoxItem item &&
+                    string.Equals(item.Value, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cboRecommendationBalance.SelectedIndex = i;
+                    return;
+                }
+            }
+            _cboRecommendationBalance.SelectedIndex = 1;
+        }
+
+        private void UpdateRecommendationControlsEnabledState()
+        {
+            bool enabled = _chkEnableRecommendations != null && _chkEnableRecommendations.Checked;
+            if (_lblRecommendationBalanceTitle != null) _lblRecommendationBalanceTitle.Enabled = enabled;
+            if (_cboRecommendationBalance != null) _cboRecommendationBalance.Enabled = enabled;
+            if (_chkPrioritizeUnread != null) _chkPrioritizeUnread.Enabled = enabled;
+            if (_chkDiversityGuard != null) _chkDiversityGuard.Enabled = enabled;
         }
 
         public void ApplyLocalization()
@@ -981,7 +1326,22 @@ namespace KerkenezNews.UI.Tabs
             _lblSecFeeds.Text = "📰 " + Lang.T(StringKeys.SettingsSecFeeds);
             _lblSecLang.Text = "🌐 " + Lang.T(StringKeys.SettingsSecLanguage);
             _lblSecUi.Text = "🖥️ " + Lang.T(StringKeys.SettingsSecUi);
+
+            if (_lblSecRecommendations != null) _lblSecRecommendations.Text = "✨ " + Lang.T(StringKeys.SettingsSecRecommendations);
+            if (_chkEnableRecommendations != null) _chkEnableRecommendations.Text = Lang.T(StringKeys.SettingsEnableRecommendations);
+            if (_lblRecommendationsHelp != null) _lblRecommendationsHelp.Text = Lang.T(StringKeys.SettingsRecommendationsHelp);
+            if (_lblRecommendationBalanceTitle != null) _lblRecommendationBalanceTitle.Text = Lang.T(StringKeys.SettingsRecommendationBalance);
+            if (_cboRecommendationBalance != null)
+            {
+                string currentBal = (_cboRecommendationBalance.SelectedItem as ComboBoxItem)?.Value ?? RecommendationBalanceModes.Balanced;
+                PopulateRecommendationBalanceCombo(currentBal);
+            }
+            if (_chkPrioritizeUnread != null) _chkPrioritizeUnread.Text = Lang.T(StringKeys.SettingsRecommendPrioritizeUnread);
+            if (_chkDiversityGuard != null) _chkDiversityGuard.Text = Lang.T(StringKeys.SettingsRecommendDiversityGuard);
+
             _lblSecPrompt.Text = "🧠 " + Lang.T(StringKeys.SettingsSecPrompt);
+            if (_lblSecAskMorePrompt != null) _lblSecAskMorePrompt.Text = "💬 " + Lang.T(StringKeys.SettingsSecAskMorePrompt);
+            if (_lblAskMorePromptDesc != null) _lblAskMorePromptDesc.Text = Lang.T(StringKeys.SettingsAskMorePromptDesc);
 
             _btnBackendLlama.Text = Lang.T(StringKeys.SettingsBackendLlama);
             _btnBackendOllama.Text = Lang.T(StringKeys.SettingsBackendOllama);
@@ -998,6 +1358,14 @@ namespace KerkenezNews.UI.Tabs
             _chkAutoMarkRead.Text = Lang.T(StringKeys.SettingsAutoMarkRead);
             _chkFetchFullWeb.Text = Lang.T(StringKeys.SettingsFetchFullWeb);
             _chkAutoSummarizeOnOpen.Text = Lang.T(StringKeys.SettingsAutoSummarizeOnOpen);
+            if (_lblBatchSummarize != null) _lblBatchSummarize.Text = Lang.T(StringKeys.SettingsBatchSummarizeSize);
+            if (_lblBatchSummarizeHint != null) _lblBatchSummarizeHint.Text = Lang.T(StringKeys.SettingsBatchSummarizeTip);
+            if (_batchToolTip != null)
+            {
+                if (_lblBatchSummarize != null) _batchToolTip.SetToolTip(_lblBatchSummarize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
+                if (_numBatchSummarizeSize != null) _batchToolTip.SetToolTip(_numBatchSummarizeSize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
+                if (_lblBatchSummarizeHint != null) _batchToolTip.SetToolTip(_lblBatchSummarizeHint, Lang.T(StringKeys.SettingsBatchSummarizeTip));
+            }
             if (_lblRetentionDaysTitle != null) _lblRetentionDaysTitle.Text = Lang.T(StringKeys.SettingsArticleRetention);
             if (_lblRetentionHint != null) _lblRetentionHint.Text = Lang.T(StringKeys.SettingsArticleRetentionHelp);
             if (_lblAiSummaryHeightTitle != null) _lblAiSummaryHeightTitle.Text = Lang.T(StringKeys.SettingsAiSummaryHeight);
@@ -1007,10 +1375,72 @@ namespace KerkenezNews.UI.Tabs
             _chkCollapseSidebarByDefault.Text = Lang.T(StringKeys.SettingsCollapseSidebar);
             _btnCreateShortcuts.Text = "🔗 " + Lang.T(StringKeys.SettingsCreateShortcuts);
             _btnResetPrompt.Text = Lang.T(StringKeys.SettingsResetPrompt);
+            if (_btnResetAskMorePrompt != null) _btnResetAskMorePrompt.Text = Lang.T(StringKeys.SettingsResetAskMorePrompt);
             _btnSave.Text = "💾 " + Lang.T(StringKeys.SettingsSave);
             _btnReset.Text = "↩ " + Lang.T(StringKeys.SettingsReset);
 
+            if (_chkEnableTelemetry != null) _chkEnableTelemetry.Text = Lang.T(StringKeys.SettingsEnableTelemetry);
+            if (_lblTelemetryHelp != null) _lblTelemetryHelp.Text = Lang.T(StringKeys.SettingsTelemetryHelp);
+            if (_lblTelemetryRetentionTitle != null) _lblTelemetryRetentionTitle.Text = Lang.T(StringKeys.SettingsTelemetryRetention);
+            if (_btnClearTelemetry != null) _btnClearTelemetry.Text = "🗑 " + Lang.T(StringKeys.SettingsTelemetryClearBtn);
+            UpdateTelemetryStatsLabel();
+
             UpdateBatteryNotice();
+        }
+
+        private void UpdateTelemetryStatsLabel()
+        {
+            if (_lblRecommendProfileStats != null)
+            {
+                if (_recommendationService == null)
+                {
+                    _lblRecommendProfileStats.Text = Lang.Format(
+                        StringKeys.SettingsRecommendProfileStats,
+                        Lang.T(StringKeys.SettingsRecommendStageCold),
+                        0,
+                        0);
+                }
+                else
+                {
+                    var profile = _recommendationService.GetProfileSnapshot();
+                    int pct = (int)Math.Round(profile.Maturity * 100.0);
+                    string stage = profile.MeaningfulEventCount == 0 && profile.SkipEventCount == 0
+                        ? Lang.T(StringKeys.SettingsRecommendStageCold)
+                        : (profile.Maturity >= 0.35
+                            ? Lang.Format(StringKeys.SettingsRecommendStagePersonalized, pct)
+                            : Lang.Format(StringKeys.SettingsRecommendStageLearning, pct));
+                    _lblRecommendProfileStats.Text = Lang.Format(
+                        StringKeys.SettingsRecommendProfileStats,
+                        stage,
+                        profile.MeaningfulEventCount + profile.SkipEventCount,
+                        profile.TrackedKeywordCount);
+                }
+            }
+
+            if (_lblTelemetryStats == null) return;
+            if (_telemetryService == null)
+            {
+                _lblTelemetryStats.Text = Lang.T(StringKeys.SettingsTelemetryStatsEmpty);
+                return;
+            }
+
+            var stats = _telemetryService.GetStorageStats();
+            if (stats.RecordCount == 0 && stats.FileCount == 0)
+            {
+                _lblTelemetryStats.Text = Lang.T(StringKeys.SettingsTelemetryStatsEmpty);
+                return;
+            }
+
+            string sizeText = stats.TotalBytes >= 1024 * 1024
+                ? $"{stats.TotalBytes / (1024.0 * 1024.0):F2} MB"
+                : $"{Math.Max(1.0, stats.TotalBytes / 1024.0):F1} KB";
+
+            _lblTelemetryStats.Text = Lang.Format(
+                StringKeys.SettingsTelemetryStats,
+                stats.RecordCount,
+                stats.BatchCount,
+                stats.FileCount,
+                sizeText);
         }
 
         private class ComboBoxItem

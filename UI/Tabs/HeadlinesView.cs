@@ -22,6 +22,8 @@ namespace KerkenezNews.UI.Tabs
         private readonly LlamaServerManager _llamaManager;
         private readonly LlmSummarizerService _llmService;
         private readonly IProgress<string> _logger;
+        private readonly TelemetryService? _telemetryService;
+        private readonly NewsRecommendationService? _recommendationService;
 
         private CancellationTokenSource? _syncCts;
         private CancellationTokenSource? _activeArticleSummaryCts;
@@ -33,16 +35,22 @@ namespace KerkenezNews.UI.Tabs
         // Top Toolbar Controls
         private Panel _topPanel = null!;
         private Button _btnRefresh = null!;
+        private Button _btnSummarizeAll = null!;
         private Button _btnCopySummary = null!;
-        private Button _btnExport = null!;
-        private Button _btnFetchFullStory = null!;
         private Button _btnOpenInBrowser = null!;
         private Button _btnBookmark = null!;
         private Button _btnMarkAllRead = null!;
         private ComboBox _cboCategoryFilter = null!;
+        private ComboBox _cboSortOrder = null!;
         private TextBox _txtSearch = null!;
         private ProgressBar _progressBar = null!;
         private ToolTip _topBarToolTip = null!;
+
+        private CancellationTokenSource? _batchSummaryCts;
+        private bool _isRateLimitCooldownActive = false;
+        private int _rateLimitRemainingSeconds = 0;
+        private int _rateLimitProcessedCount = 0;
+        private int _rateLimitTotalCount = 0;
 
         // Main Layout Split Containers
         private SplitContainer _mainSplit = null!;     // Panel1 = Reader + AI Summary (Left/Middle), Panel2 = Headlines List (Right)
@@ -54,15 +62,9 @@ namespace KerkenezNews.UI.Tabs
         private Panel _pnlTitleScroll = null!;
         private HScrollBar _hScrollTitle = null!;
 
-        private enum SortOrderState
-        {
-            None = 0,
-            Ascending = 1,
-            Descending = 2
-        }
-
-        private int _currentSortColumn = -1;
-        private SortOrderState _currentSortOrder = SortOrderState.None;
+        private HeadlineSortMode _currentSortMode = HeadlineSortMode.Recommended;
+        private bool _isSyncingSortControls = false;
+        private readonly Dictionary<string, string> _currentRecommendationBuckets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         // Headlines Side Menu Controls (On Right)
         private Label _lblHeadlinesHeader = null!;
@@ -77,9 +79,40 @@ namespace KerkenezNews.UI.Tabs
         // AI Summary Card Controls
         private Panel _summaryCard = null!;
         private Label _lblSummaryTitle = null!;
-        private Label _lblSummaryHint = null!;
+        private Button _btnAskMore = null!;
         private TextBox _txtSummary = null!;
         private Button _btnRegenerateSummary = null!;
+
+        private readonly SemaphoreSlim _summaryQueueSemaphore = new SemaphoreSlim(1, 1);
+        private volatile bool _isBatchSummarizing = false;
+
+        // Ephemeral in-memory Ask More sessions (lazily initialized on first click; cleared on feed refresh or exit)
+        private Dictionary<string, AskMoreSession>? _askMoreSessions;
+        private Dictionary<string, AskMoreForm>? _openAskMoreForms;
+
+        // Local Telemetry State (dwell timer, impression exposure tracking, programmatic list guard)
+        private System.Windows.Forms.Timer _telemetryTimer = null!;
+        private readonly Stopwatch _dwellTickWatch = new Stopwatch();
+        private readonly Stopwatch _impressionWatch = new Stopwatch();
+        private int _telemetryTickCounter = 0;
+        private int _viewClickCount = 0;
+        private bool _isPopulatingList = false;
+        private readonly Dictionary<string, ExposedHeadlineState> _exposedImpressions = new Dictionary<string, ExposedHeadlineState>(StringComparer.OrdinalIgnoreCase);
+
+        private sealed class ExposedHeadlineState
+        {
+            public NewsArticle Article { get; }
+            public int ListPosition { get; set; }
+            public long VisibleExposureMs { get; set; }
+            public bool WasClicked { get; set; }
+            public bool SkipEmitted { get; set; }
+
+            public ExposedHeadlineState(NewsArticle article, int listPosition)
+            {
+                Article = article;
+                ListPosition = listPosition;
+            }
+        }
 
         public event Action<string, string>? StatusUpdated;
 
@@ -89,7 +122,9 @@ namespace KerkenezNews.UI.Tabs
             FeedParserService parserService,
             LlamaServerManager llamaManager,
             LlmSummarizerService llmService,
-            IProgress<string> logger)
+            IProgress<string> logger,
+            TelemetryService? telemetryService = null,
+            NewsRecommendationService? recommendationService = null)
         {
             _configService = configService;
             _storageService = storageService;
@@ -97,8 +132,18 @@ namespace KerkenezNews.UI.Tabs
             _llamaManager = llamaManager;
             _llmService = llmService;
             _logger = logger;
+            _telemetryService = telemetryService;
+            _recommendationService = recommendationService;
+            _currentSortMode = HeadlineSortModeHelper.ParseOrDefault(_configService.Settings.HeadlineSortOrder);
+            if (!_configService.Settings.EnableRecommendations && _currentSortMode == HeadlineSortMode.Recommended)
+            {
+                _currentSortMode = HeadlineSortMode.DateDesc;
+                _configService.Settings.HeadlineSortOrder = nameof(HeadlineSortMode.DateDesc);
+                _configService.SaveConfig(notify: false);
+            }
 
             InitializeComponent();
+            InitializeTelemetryTimer();
 
             _storageService.ArticlesChanged += OnStorageArticlesChanged;
             _storageService.ArticleUpdated += OnStorageArticleUpdated;
@@ -161,23 +206,13 @@ namespace KerkenezNews.UI.Tabs
             _btnRefresh.Click += async (s, e) => await SyncFeedsAsync();
             _topBarToolTip.SetToolTip(_btnRefresh, Lang.T(StringKeys.HeadRefreshTip));
 
+            _btnSummarizeAll = CreateToolbarButton("✨ " + Lang.T(StringKeys.HeadSummarizeAll), false, scale);
+            _btnSummarizeAll.Click += async (s, e) => await SummarizeAllUnsummarizedAsync();
+            _topBarToolTip.SetToolTip(_btnSummarizeAll, Lang.T(StringKeys.HeadSummarizeAllTip));
+
             _btnCopySummary = CreateToolbarButton("📋 " + Lang.T(StringKeys.HeadCopySummary), false, scale);
             _btnCopySummary.Click += OnCopySummaryClick;
             _topBarToolTip.SetToolTip(_btnCopySummary, Lang.T(StringKeys.HeadCopySummaryTip));
-
-            _btnExport = CreateToolbarButton("💾 " + Lang.T(StringKeys.HeadExport), false, scale);
-            _btnExport.Click += OnExportClick;
-            _topBarToolTip.SetToolTip(_btnExport, Lang.T(StringKeys.HeadExportTip));
-
-            _btnFetchFullStory = CreateToolbarButton("📖", false, scale);
-            _btnFetchFullStory.Click += async (s, e) =>
-            {
-                if (_currentArticle != null)
-                {
-                    await FetchFullArticleInBackgroundAsync(_currentArticle, force: true);
-                }
-            };
-            _topBarToolTip.SetToolTip(_btnFetchFullStory, Lang.T(StringKeys.HeadLoadFullStoryTip));
 
             _btnOpenInBrowser = CreateToolbarButton("🌐", false, scale);
             _btnOpenInBrowser.Click += OnOpenInBrowserClick;
@@ -190,6 +225,7 @@ namespace KerkenezNews.UI.Tabs
             _btnMarkAllRead = CreateToolbarButton("✓✓", false, scale);
             _btnMarkAllRead.Click += (s, e) =>
             {
+                FlushQualifiedImpressions(TelemetrySkipReasons.BulkMarkedRead, minExposureMs: 1000);
                 _storageService.MarkAllAsRead();
                 _logger.Report("[Headlines] Marked all articles as read.");
             };
@@ -198,34 +234,46 @@ namespace KerkenezNews.UI.Tabs
             _cboCategoryFilter = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = (int)(150 * scale),
+                Width = (int)(135 * scale),
                 Height = (int)(28 * scale),
-                Margin = new Padding((int)(6 * scale), (int)(3 * scale), (int)(6 * scale), 0),
+                Margin = new Padding((int)(4 * scale), (int)(3 * scale), (int)(4 * scale), 0),
                 Font = new Font("Segoe UI", 9F)
             };
             PopulateCategories();
             _cboCategoryFilter.SelectedIndexChanged += (s, e) => ApplyFilter();
 
+            _cboSortOrder = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = (int)(160 * scale),
+                Height = (int)(28 * scale),
+                Margin = new Padding((int)(2 * scale), (int)(3 * scale), (int)(4 * scale), 0),
+                Font = new Font("Segoe UI", 9F)
+            };
+            PopulateSortOrderMenu();
+            _cboSortOrder.SelectedIndexChanged += OnSortOrderDropdownChanged;
+
             _txtSearch = new TextBox
             {
-                Width = (int)(190 * scale),
+                Width = (int)(160 * scale),
                 Height = (int)(28 * scale),
                 Margin = new Padding((int)(4 * scale), (int)(3 * scale), 0, 0),
                 Font = new Font("Segoe UI", 9F),
                 PlaceholderText = Lang.T(StringKeys.HeadSearchPlaceholder)
             };
             _txtSearch.TextChanged += (s, e) => ApplyFilter();
-            _topBarToolTip.SetToolTip(_cboCategoryFilter, "Filter headlines by category");
+            _topBarToolTip.SetToolTip(_cboCategoryFilter, Lang.T(StringKeys.HeadCategoryFilterTip));
+            _topBarToolTip.SetToolTip(_cboSortOrder, Lang.T(StringKeys.HeadOrderTip));
             _topBarToolTip.SetToolTip(_txtSearch, "Search articles by title, source, or text content");
 
             actionsFlow.Controls.Add(_btnRefresh);
+            actionsFlow.Controls.Add(_btnSummarizeAll);
             actionsFlow.Controls.Add(_btnCopySummary);
-            actionsFlow.Controls.Add(_btnExport);
-            actionsFlow.Controls.Add(_btnFetchFullStory);
             actionsFlow.Controls.Add(_btnOpenInBrowser);
             actionsFlow.Controls.Add(_btnBookmark);
             actionsFlow.Controls.Add(_btnMarkAllRead);
             actionsFlow.Controls.Add(_cboCategoryFilter);
+            actionsFlow.Controls.Add(_cboSortOrder);
             actionsFlow.Controls.Add(_txtSearch);
 
             _progressBar = new ProgressBar
@@ -346,7 +394,8 @@ namespace KerkenezNews.UI.Tabs
                 Font = new Font("Segoe UI", 12.5F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(20, 20, 20),
                 Margin = Padding.Empty,
-                Padding = Padding.Empty
+                Padding = Padding.Empty,
+                UseMnemonic = false
             };
 
             _hScrollTitle = new HScrollBar
@@ -383,8 +432,11 @@ namespace KerkenezNews.UI.Tabs
                 Text = $"{Lang.T(StringKeys.HeadMetaSource)} -   •   {Lang.T(StringKeys.HeadMetaPublished)} -",
                 Dock = DockStyle.Top,
                 AutoSize = true,
-                Font = new Font("Segoe UI", 8.75F),
-                ForeColor = Color.FromArgb(105, 110, 115)
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(120, 120, 120),
+                Margin = Padding.Empty,
+                Padding = new Padding(0, (int)(4 * scale), 0, (int)(10 * scale)),
+                UseMnemonic = false
             };
 
             metaHeader.Controls.Add(_lblArticleMeta);
@@ -401,12 +453,19 @@ namespace KerkenezNews.UI.Tabs
                 BorderStyle = BorderStyle.None,
                 Font = new Font("Segoe UI", 10F)
             };
+            _rtbArticleBody.VScroll += (s, e) => SampleCurrentArticleScroll();
+            _rtbArticleBody.MouseWheel += (s, e) => SampleCurrentArticleScroll();
+            _rtbArticleBody.KeyUp += (s, e) => SampleCurrentArticleScroll();
             _rtbArticleBody.LinkClicked += (s, e) =>
             {
                 if (!string.IsNullOrWhiteSpace(e.LinkText))
                 {
                     try
                     {
+                        if (_currentArticle != null)
+                        {
+                            _telemetryService?.RecordArticleBodyLinkClicked(_currentArticle.Id);
+                        }
                         _logger.Report($"[Reader] Opening link: {e.LinkText}");
                         Process.Start(new ProcessStartInfo(e.LinkText) { UseShellExecute = true });
                     }
@@ -418,7 +477,7 @@ namespace KerkenezNews.UI.Tabs
             readerPanel.Controls.Add(metaHeader);
             _middleSplit.Panel1.Controls.Add(readerPanel);
 
-            // Middle Bottom: AI Executive Summary Card
+            // Middle Bottom: AI Summary Card
             _summaryCard = new Panel
             {
                 Dock = DockStyle.Fill,
@@ -435,7 +494,7 @@ namespace KerkenezNews.UI.Tabs
             var summaryHeader = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = (int)(28 * scale),
+                Height = (int)(30 * scale),
                 Padding = new Padding(0, 0, 0, (int)(4 * scale))
             };
 
@@ -444,9 +503,11 @@ namespace KerkenezNews.UI.Tabs
                 Text = "✨ " + Lang.T(StringKeys.HeadAiSummaryTitle),
                 Dock = DockStyle.Left,
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 102, 204),
-                Padding = new Padding(0, (int)(2 * scale), 0, 0)
+                Padding = new Padding(0, (int)(3 * scale), 0, 0),
+                UseMnemonic = false
             };
 
             var rightSummaryFlow = new FlowLayoutPanel
@@ -455,35 +516,48 @@ namespace KerkenezNews.UI.Tabs
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
                 AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Margin = new Padding(0)
             };
 
             _btnRegenerateSummary = new Button
             {
                 Text = "🔄 " + Lang.T(StringKeys.HeadAiBtnRegenerate),
+                UseMnemonic = false,
                 AutoSize = true,
-                Height = (int)(24 * scale),
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding((int)(6 * scale), (int)(1 * scale), (int)(6 * scale), (int)(1 * scale)),
                 FlatStyle = FlatStyle.System,
-                Font = new Font("Segoe UI", 8F),
+                Font = new Font("Segoe UI", 8.5F),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 0, 0)
+                Margin = new Padding(0)
             };
-            _btnRegenerateSummary.Click += async (s, e) => await SummarizeCurrentArticleAsync();
-
-            _lblSummaryHint = new Label
+            _btnRegenerateSummary.Click += async (s, e) =>
             {
-                Text = Lang.T(StringKeys.HeadAiSummaryHint),
-                AutoSize = true,
-                Font = new Font("Segoe UI", 8F),
-                ForeColor = Color.FromArgb(120, 120, 120),
-                Margin = new Padding(0, (int)(4 * scale), (int)(8 * scale), 0)
+                if (_currentArticle != null) _telemetryService?.RecordManualSummaryRequested(_currentArticle.Id);
+                await SummarizeCurrentArticleAsync();
             };
 
-            _topBarToolTip.SetToolTip(_btnRegenerateSummary, Lang.T(StringKeys.HeadAiResummarizeTip) ?? "Re-generate AI executive summary for this article");
-            _topBarToolTip.SetToolTip(_lblSummaryHint, "AI inference model status and priority indicator");
+            _btnAskMore = new Button
+            {
+                Text = "💬 " + Lang.T(StringKeys.HeadBtnAskMore),
+                UseMnemonic = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding((int)(8 * scale), (int)(1 * scale), (int)(8 * scale), (int)(1 * scale)),
+                FlatStyle = FlatStyle.System,
+                Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, 0, (int)(6 * scale), 0),
+                Enabled = false
+            };
+            _btnAskMore.Click += OnAskMoreClick;
+
+            _topBarToolTip.SetToolTip(_btnRegenerateSummary, Lang.T(StringKeys.HeadAiResummarizeTip));
+            _topBarToolTip.SetToolTip(_btnAskMore, Lang.T(StringKeys.HeadTipAskMore));
 
             rightSummaryFlow.Controls.Add(_btnRegenerateSummary);
-            rightSummaryFlow.Controls.Add(_lblSummaryHint);
+            rightSummaryFlow.Controls.Add(_btnAskMore);
 
             summaryHeader.Controls.Add(_lblSummaryTitle);
             summaryHeader.Controls.Add(rightSummaryFlow);
@@ -499,6 +573,8 @@ namespace KerkenezNews.UI.Tabs
                 Font = new Font("Segoe UI", 9.75F, FontStyle.Regular),
                 PlaceholderText = Lang.T(StringKeys.HeadAiSummaryPlaceholder)
             };
+            _txtSummary.MouseWheel += (s, e) => { if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id); };
+            _txtSummary.MouseDown += (s, e) => { if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id); };
 
             _summaryCard.Controls.Add(_txtSummary);
             _summaryCard.Controls.Add(summaryHeader);
@@ -521,7 +597,8 @@ namespace KerkenezNews.UI.Tabs
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(40, 40, 40),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(8, 0, 0, 0)
+                Padding = new Padding(8, 0, 0, 0),
+                UseMnemonic = false
             };
 
             _lvArticles = new SafeListView
@@ -546,7 +623,11 @@ namespace KerkenezNews.UI.Tabs
             _contextMenu = new ContextMenuStrip();
             _contextMenu.Items.Add(new ToolStripMenuItem("Open in Browser", null, (s, e) => OnOpenInBrowserClick(s, e)));
             _contextMenu.Items.Add(new ToolStripMenuItem("Toggle Bookmark", null, (s, e) => OnToggleBookmarkClick(s, e)));
-            _contextMenu.Items.Add(new ToolStripMenuItem("Generate AI Summary", null, async (s, e) => await SummarizeCurrentArticleAsync()));
+            _contextMenu.Items.Add(new ToolStripMenuItem("Generate AI Summary", null, async (s, e) =>
+            {
+                if (_currentArticle != null) _telemetryService?.RecordManualSummaryRequested(_currentArticle.Id);
+                await SummarizeCurrentArticleAsync();
+            }));
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextMenu.Items.Add(new ToolStripMenuItem("Mark as Read/Unread", null, (s, e) => ToggleCurrentArticleRead()));
             _lvArticles.ContextMenuStrip = _contextMenu;
@@ -679,31 +760,63 @@ namespace KerkenezNews.UI.Tabs
         {
             if (e.Column < 0 || e.Column >= 3) return;
 
-            if (_currentSortColumn == e.Column)
+            HeadlineSortMode nextMode = e.Column switch
             {
-                // Cycle: Ascending (up to down) -> Descending (down to up) -> None (Default sorting)
-                if (_currentSortOrder == SortOrderState.Ascending)
-                {
-                    _currentSortOrder = SortOrderState.Descending;
-                }
-                else if (_currentSortOrder == SortOrderState.Descending)
-                {
-                    _currentSortOrder = SortOrderState.None;
-                    _currentSortColumn = -1;
-                }
-                else
-                {
-                    _currentSortOrder = SortOrderState.Ascending;
-                }
+                0 => _currentSortMode == HeadlineSortMode.TitleAsc ? HeadlineSortMode.TitleDesc : HeadlineSortMode.TitleAsc,
+                1 => _currentSortMode == HeadlineSortMode.SourceAsc ? HeadlineSortMode.SourceDesc : HeadlineSortMode.SourceAsc,
+                2 => _currentSortMode == HeadlineSortMode.DateDesc ? HeadlineSortMode.DateAsc : HeadlineSortMode.DateDesc,
+                _ => _currentSortMode
+            };
+
+            ApplySortModeChange(nextMode, syncDropdown: true);
+        }
+
+        private void OnSortOrderDropdownChanged(object? sender, EventArgs e)
+        {
+            if (_isSyncingSortControls) return;
+            if (_cboSortOrder?.SelectedItem is SortOrderMenuItem item)
+            {
+                ApplySortModeChange(item.Mode, syncDropdown: false);
             }
-            else
+        }
+
+        private void ApplySortModeChange(HeadlineSortMode newMode, bool syncDropdown)
+        {
+            _currentSortMode = newMode;
+            _configService.Settings.HeadlineSortOrder = _currentSortMode.ToString();
+            _configService.SaveConfig(notify: false);
+
+            if (syncDropdown)
             {
-                _currentSortColumn = e.Column;
-                _currentSortOrder = SortOrderState.Ascending;
+                SyncSortOrderDropdownSelection();
             }
 
             UpdateColumnHeaderSortIndicators();
             ApplyFilter();
+        }
+
+        private void SyncSortOrderDropdownSelection()
+        {
+            if (_cboSortOrder == null) return;
+            _isSyncingSortControls = true;
+            try
+            {
+                for (int i = 0; i < _cboSortOrder.Items.Count; i++)
+                {
+                    if (_cboSortOrder.Items[i] is SortOrderMenuItem item && item.Mode == _currentSortMode)
+                    {
+                        if (_cboSortOrder.SelectedIndex != i)
+                        {
+                            _cboSortOrder.SelectedIndex = i;
+                        }
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                _isSyncingSortControls = false;
+            }
         }
 
         private void UpdateColumnHeaderSortIndicators()
@@ -730,16 +843,28 @@ namespace KerkenezNews.UI.Tabs
             string sourceText = Lang.T(StringKeys.HeadColFeed);
             string dateText = Lang.T(StringKeys.HeadColDate);
 
-            string GetIndicator(int col)
+            string titleArrow = _currentSortMode switch
             {
-                if (_currentSortColumn != col) return "";
-                return _currentSortOrder == SortOrderState.Ascending ? "  ▲" :
-                       _currentSortOrder == SortOrderState.Descending ? "  ▼" : "";
-            }
+                HeadlineSortMode.TitleAsc => "  ▲",
+                HeadlineSortMode.TitleDesc => "  ▼",
+                _ => ""
+            };
+            string sourceArrow = _currentSortMode switch
+            {
+                HeadlineSortMode.SourceAsc => "  ▲",
+                HeadlineSortMode.SourceDesc => "  ▼",
+                _ => ""
+            };
+            string dateArrow = _currentSortMode switch
+            {
+                HeadlineSortMode.DateAsc => "  ▲",
+                HeadlineSortMode.DateDesc => "  ▼",
+                _ => ""
+            };
 
-            _lvArticles.Columns[0].Text = titleText + GetIndicator(0);
-            _lvArticles.Columns[1].Text = sourceText + GetIndicator(1);
-            _lvArticles.Columns[2].Text = dateText + GetIndicator(2);
+            _lvArticles.Columns[0].Text = titleText + titleArrow;
+            _lvArticles.Columns[1].Text = sourceText + sourceArrow;
+            _lvArticles.Columns[2].Text = dateText + dateArrow;
         }
 
         private void OnArticleColumnWidthChanged(object? sender, ColumnWidthChangedEventArgs e)
@@ -752,16 +877,75 @@ namespace KerkenezNews.UI.Tabs
             _configService.SaveConfig(notify: false);
         }
 
+        private sealed class SortOrderMenuItem
+        {
+            public HeadlineSortMode Mode { get; }
+            public string DisplayText { get; }
+
+            public SortOrderMenuItem(HeadlineSortMode mode, string displayText)
+            {
+                Mode = mode;
+                DisplayText = displayText;
+            }
+
+            public override string ToString() => DisplayText;
+        }
+
         private void PopulateCategories()
         {
+            string? currentSelection = _cboCategoryFilter.SelectedItem as string;
             _cboCategoryFilter.Items.Clear();
             _cboCategoryFilter.Items.Add(Lang.T(StringKeys.HeadCategoryAll));
+
+            var categoriesSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (FeedCategory cat in Enum.GetValues(typeof(FeedCategory)))
             {
                 if (cat != FeedCategory.All)
-                    _cboCategoryFilter.Items.Add(cat.GetDisplayName());
+                {
+                    string name = cat.GetDisplayName();
+                    if (categoriesSet.Add(name))
+                    {
+                        _cboCategoryFilter.Items.Add(name);
+                    }
+                }
             }
-            _cboCategoryFilter.SelectedIndex = 0;
+
+            int reselectIndex = 0;
+            if (!string.IsNullOrEmpty(currentSelection))
+            {
+                int idx = _cboCategoryFilter.Items.IndexOf(currentSelection);
+                if (idx >= 0) reselectIndex = idx;
+            }
+            _cboCategoryFilter.SelectedIndex = reselectIndex;
+        }
+
+        private void PopulateSortOrderMenu()
+        {
+            if (_cboSortOrder == null) return;
+
+            _isSyncingSortControls = true;
+            try
+            {
+                _cboSortOrder.Items.Clear();
+                if (_configService.Settings.EnableRecommendations)
+                {
+                    _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.Recommended, "✨ " + Lang.T(StringKeys.HeadOrderRecommended)));
+                }
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.DateDesc, "🕒 " + Lang.T(StringKeys.HeadOrderDateDesc)));
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.DateAsc, "🕰️ " + Lang.T(StringKeys.HeadOrderDateAsc)));
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.TitleAsc, "🔤 " + Lang.T(StringKeys.HeadOrderTitleAsc)));
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.TitleDesc, "🔤 " + Lang.T(StringKeys.HeadOrderTitleDesc)));
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.SourceAsc, "📰 " + Lang.T(StringKeys.HeadOrderSourceAsc)));
+                _cboSortOrder.Items.Add(new SortOrderMenuItem(HeadlineSortMode.SourceDesc, "📰 " + Lang.T(StringKeys.HeadOrderSourceDesc)));
+            }
+            finally
+            {
+                _isSyncingSortControls = false;
+            }
+
+            SyncSortOrderDropdownSelection();
+            UpdateColumnHeaderSortIndicators();
         }
 
         public void ApplyLocalization()
@@ -769,19 +953,28 @@ namespace KerkenezNews.UI.Tabs
             if (this.IsDisposed) return;
 
             _btnRefresh.Text = "🔄 " + Lang.T(StringKeys.HeadRefresh);
+            _btnSummarizeAll.Text = "✨ " + Lang.T(StringKeys.HeadSummarizeAll);
+            _topBarToolTip.SetToolTip(_btnSummarizeAll, Lang.T(StringKeys.HeadSummarizeAllTip));
             _btnCopySummary.Text = "📋 " + Lang.T(StringKeys.HeadCopySummary);
-            _btnExport.Text = "💾 " + Lang.T(StringKeys.HeadExport);
-            _topBarToolTip.SetToolTip(_btnFetchFullStory, Lang.T(StringKeys.HeadLoadFullStoryTip));
             _btnBookmark.Text = "⭐";
             _btnMarkAllRead.Text = "✓✓";
             _txtSearch.PlaceholderText = Lang.T(StringKeys.HeadSearchPlaceholder);
             _lblSummaryTitle.Text = "✨ " + Lang.T(StringKeys.HeadAiSummaryTitle);
-            _lblSummaryHint.Text = Lang.T(StringKeys.HeadAiSummaryHint);
+            if (_btnAskMore != null) _btnAskMore.Text = "💬 " + Lang.T(StringKeys.HeadBtnAskMore);
             _txtSummary.PlaceholderText = Lang.T(StringKeys.HeadAiSummaryPlaceholder);
             _btnRegenerateSummary.Text = "🔄 " + Lang.T(StringKeys.HeadAiBtnRegenerate);
 
             SetupListViewColumns();
             UpdateHeaderTitle();
+            if (_topBarToolTip != null)
+            {
+                if (_cboCategoryFilter != null) _topBarToolTip.SetToolTip(_cboCategoryFilter, Lang.T(StringKeys.HeadCategoryFilterTip));
+                if (_cboSortOrder != null) _topBarToolTip.SetToolTip(_cboSortOrder, Lang.T(StringKeys.HeadOrderTip));
+                if (_btnAskMore != null) _topBarToolTip.SetToolTip(_btnAskMore, Lang.T(StringKeys.HeadTipAskMore));
+                if (_btnRegenerateSummary != null) _topBarToolTip.SetToolTip(_btnRegenerateSummary, Lang.T(StringKeys.HeadAiResummarizeTip));
+            }
+            PopulateCategories();
+            PopulateSortOrderMenu();
             ApplyFilter();
         }
 
@@ -796,7 +989,14 @@ namespace KerkenezNews.UI.Tabs
                 _llamaManager.Stop(_logger);
             }
 
+            if (_btnSummarizeAll != null) _btnSummarizeAll.Visible = !isAiDisabled;
+            if (_btnCopySummary != null) _btnCopySummary.Visible = !isAiDisabled;
+
             UpdateSummaryPaneVisibility(_currentArticle);
+            if (_currentArticle != null)
+            {
+                UpdateArticleMetaLabel(_currentArticle);
+            }
         }
 
         private void UpdateSummaryPaneVisibility(NewsArticle? article)
@@ -804,6 +1004,12 @@ namespace KerkenezNews.UI.Tabs
             if (_middleSplit == null) return;
 
             bool isAiDisabled = _configService.Settings.IsAiDisabled;
+            if (_btnAskMore != null)
+            {
+                _btnAskMore.Visible = !isAiDisabled;
+                _btnAskMore.Enabled = article != null && !isAiDisabled;
+            }
+
             if (!isAiDisabled)
             {
                 // In AI mode, the summary pane is visible
@@ -839,6 +1045,14 @@ namespace KerkenezNews.UI.Tabs
             AdjustMiddleSplitter();
             ApplyAiModeLayout();
             _storageService.PurgeExpiredArticles(_configService.Settings.ArticleRetentionDays);
+            if (!_configService.Settings.EnableRecommendations && _currentSortMode == HeadlineSortMode.Recommended)
+            {
+                _currentSortMode = HeadlineSortMode.DateDesc;
+                _configService.Settings.HeadlineSortOrder = nameof(HeadlineSortMode.DateDesc);
+                _configService.SaveConfig(notify: false);
+            }
+            PopulateCategories();
+            PopulateSortOrderMenu();
             ApplyFilter();
         }
 
@@ -944,15 +1158,23 @@ namespace KerkenezNews.UI.Tabs
                 filtered = filtered.Where(a => !disabledFeedIds.Contains(a.FeedId));
             }
 
-            if (catIdx > 0)
-            {
-                FeedCategory selectedCat = (FeedCategory)catIdx;
-                var feedIdsInCat = _storageService.GetFeeds()
-                    .Where(f => f.Category == selectedCat && f.IsEnabled)
-                    .Select(f => f.Id)
-                    .ToHashSet();
+            var feedDict = _storageService.GetFeeds().ToDictionary(f => f.Id);
 
-                filtered = filtered.Where(a => feedIdsInCat.Contains(a.FeedId));
+            if (catIdx > 0 && _cboCategoryFilter.SelectedItem is string selectedCatName)
+            {
+                filtered = filtered.Where(a =>
+                {
+                    if (feedDict.TryGetValue(a.FeedId, out var feed) && feed.IsEnabled)
+                    {
+                        if (string.Equals(feed.Category.GetDisplayName(), selectedCatName, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(feed.Category.ToString(), selectedCatName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                });
             }
 
             if (onlyUnread)
@@ -968,32 +1190,57 @@ namespace KerkenezNews.UI.Tabs
                     a.ContentClean.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
-            // Apply 3-State Column Sorting
-            if (_currentSortColumn == 0) // Headline (Title)
+            var filteredList = filtered.ToList();
+            _currentRecommendationBuckets.Clear();
+            _displayedArticles.Clear();
+
+            switch (_currentSortMode)
             {
-                filtered = _currentSortOrder == SortOrderState.Ascending
-                    ? filtered.OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)
-                    : filtered.OrderByDescending(a => a.Title, StringComparer.CurrentCultureIgnoreCase);
-            }
-            else if (_currentSortColumn == 1) // Source (FeedName)
-            {
-                filtered = _currentSortOrder == SortOrderState.Ascending
-                    ? filtered.OrderBy(a => a.FeedName, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(a => a.PublishedUtc)
-                    : filtered.OrderByDescending(a => a.FeedName, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(a => a.PublishedUtc);
-            }
-            else if (_currentSortColumn == 2) // Date
-            {
-                filtered = _currentSortOrder == SortOrderState.Ascending
-                    ? filtered.OrderBy(a => a.PublishedUtc)
-                    : filtered.OrderByDescending(a => a.PublishedUtc);
-            }
-            else // Default sorting: Latest articles first
-            {
-                filtered = filtered.OrderByDescending(a => a.PublishedUtc);
+                case HeadlineSortMode.Recommended:
+                    if (_configService.Settings.EnableRecommendations && _recommendationService != null)
+                    {
+                        var ranked = _recommendationService.RankArticles(
+                            filteredList,
+                            feedDict,
+                            sessionSeed: _telemetryService?.SessionId);
+                        foreach (var r in ranked)
+                        {
+                            _displayedArticles.Add(r.Article);
+                            _currentRecommendationBuckets[r.Article.Id] = r.Bucket;
+                        }
+                    }
+                    else
+                    {
+                        _displayedArticles.AddRange(filteredList.OrderByDescending(a => a.PublishedUtc));
+                    }
+                    break;
+                case HeadlineSortMode.TitleAsc:
+                    _displayedArticles.AddRange(filteredList.OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase));
+                    break;
+                case HeadlineSortMode.TitleDesc:
+                    _displayedArticles.AddRange(filteredList.OrderByDescending(a => a.Title, StringComparer.CurrentCultureIgnoreCase));
+                    break;
+                case HeadlineSortMode.SourceAsc:
+                    _displayedArticles.AddRange(filteredList.OrderBy(a => a.FeedName, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(a => a.PublishedUtc));
+                    break;
+                case HeadlineSortMode.SourceDesc:
+                    _displayedArticles.AddRange(filteredList.OrderByDescending(a => a.FeedName, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(a => a.PublishedUtc));
+                    break;
+                case HeadlineSortMode.DateAsc:
+                    _displayedArticles.AddRange(filteredList.OrderBy(a => a.PublishedUtc));
+                    break;
+                case HeadlineSortMode.DateDesc:
+                default:
+                    _displayedArticles.AddRange(filteredList.OrderByDescending(a => a.PublishedUtc));
+                    break;
             }
 
-            _displayedArticles.Clear();
-            _displayedArticles.AddRange(filtered);
+            if (_viewClickCount > 0)
+            {
+                FlushQualifiedImpressions(TelemetrySkipReasons.ClickedSibling, minExposureMs: 1500);
+            }
+            _exposedImpressions.Clear();
+            _viewClickCount = 0;
 
             PopulateListView();
             UpdateHeaderTitle();
@@ -1001,11 +1248,14 @@ namespace KerkenezNews.UI.Tabs
 
         private void PopulateListView()
         {
+            _isPopulatingList = true;
             _lvArticles.BeginUpdate();
-            _lvArticles.Items.Clear();
-            _lvArticles.Groups.Clear();
+            try
+            {
+                _lvArticles.Items.Clear();
+                _lvArticles.Groups.Clear();
 
-            bool useDateGroups = (_currentSortColumn == -1);
+            bool useDateGroups = (_currentSortMode == HeadlineSortMode.DateDesc);
             _lvArticles.ShowGroups = useDateGroups;
 
             ListViewGroup? todayGroup = null;
@@ -1080,12 +1330,18 @@ namespace KerkenezNews.UI.Tabs
 
                 if (!found)
                 {
+                    _telemetryService?.EndCurrentArticleVisit();
                     _currentArticle = null;
                     ResetArticleViewer();
                 }
             }
 
             _lvArticles.EndUpdate();
+            }
+            finally
+            {
+                _isPopulatingList = false;
+            }
         }
 
         private void UpdateHeaderTitle()
@@ -1106,8 +1362,11 @@ namespace KerkenezNews.UI.Tabs
 
         private void OnArticleSelected(object? sender, EventArgs e)
         {
+            if (_isPopulatingList) return;
+
             if (_lvArticles.SelectedItems.Count == 0)
             {
+                _telemetryService?.EndCurrentArticleVisit();
                 _currentArticle = null;
                 ResetArticleViewer();
                 return;
@@ -1117,6 +1376,7 @@ namespace KerkenezNews.UI.Tabs
             if (item.Tag is NewsArticle article)
             {
                 bool isSameArticle = (_currentArticle?.Id == article.Id);
+                bool wasUnreadOnOpen = !article.IsRead;
                 _currentArticle = article;
 
                 if (_configService.Settings.AutoMarkAsRead && !article.IsRead)
@@ -1129,14 +1389,31 @@ namespace KerkenezNews.UI.Tabs
 
                 if (!isSameArticle)
                 {
+                    if (_exposedImpressions.TryGetValue(article.Id, out var imp))
+                    {
+                        imp.WasClicked = true;
+                    }
+                    _viewClickCount++;
+
                     _logger.Report($"[Reader] Selected article: '{article.Title}' [{article.FeedName}]");
-                    DisplayArticle(article);
+                    bool isLoadingContent = DisplayArticle(article);
                     UpdateSummaryPaneVisibility(article);
+
+                    _telemetryService?.BeginArticleVisit(
+                        article,
+                        item.Index,
+                        _displayedArticles.Count,
+                        wasUnreadOnOpen,
+                        BuildTelemetryFilterContext(),
+                        GetFeedCategoryName(article.FeedId),
+                        isLoadingContent,
+                        !_middleSplit.Panel2Collapsed,
+                        GetRecommendationBucket(article.Id));
                 }
             }
         }
 
-        private void DisplayArticle(NewsArticle article)
+        private bool DisplayArticle(NewsArticle article)
         {
             _lblArticleTitle.Text = article.Title;
             _topBarToolTip.SetToolTip(_lblArticleTitle, article.Title);
@@ -1149,7 +1426,6 @@ namespace KerkenezNews.UI.Tabs
             UpdateArticleMetaLabel(article);
 
             _btnOpenInBrowser.Enabled = !string.IsNullOrWhiteSpace(article.Url);
-            _btnFetchFullStory.Enabled = !string.IsNullOrWhiteSpace(article.Url);
             _btnBookmark.Enabled = true;
             _btnBookmark.Text = article.IsBookmarked ? "⭐" : "☆";
 
@@ -1160,6 +1436,7 @@ namespace KerkenezNews.UI.Tabs
             }
 
             _txtSummary.Text = article.Summary;
+            UpdateSummaryBoxCooldownUi();
 
             // Unconditionally auto-fetch full web content in background if article is empty, teaser, or aggregator link
             bool needsFullWebStory = string.IsNullOrWhiteSpace(article.ContentClean) ||
@@ -1188,23 +1465,20 @@ namespace KerkenezNews.UI.Tabs
                     : article.ContentClean;
             }
 
-            // Update AI summary hint (clean model name without Priority)
-            if (!string.IsNullOrWhiteSpace(article.Summary))
+            bool isAiDisabled = _configService.Settings.IsAiDisabled;
+            if (_btnAskMore != null)
             {
-                _lblSummaryHint.Text = _configService.Settings.GetEffectiveModelName();
-            }
-            else
-            {
-                _lblSummaryHint.Text = Lang.T(StringKeys.HeadAiSummaryHint);
+                _btnAskMore.Visible = !isAiDisabled;
+                _btnAskMore.Enabled = !isAiDisabled;
             }
 
             // Auto-summarize when user opens a news article if not already summarized
-            if (!_configService.Settings.IsAiDisabled &&
+            if (!isAiDisabled &&
                 _configService.Settings.AutoSummarizeOnOpen &&
-                string.IsNullOrWhiteSpace(article.Summary))
+                string.IsNullOrWhiteSpace(article.Summary) &&
+                !_isRateLimitCooldownActive)
             {
                 _txtSummary.Text = Lang.T(StringKeys.HeadAiSummarizing);
-                _lblSummaryHint.Text = Lang.T(StringKeys.HeadAiSummarizing);
                 _middleSplit.Panel2Collapsed = false;
 
                 if (!needsFullWebStory)
@@ -1212,6 +1486,10 @@ namespace KerkenezNews.UI.Tabs
                     _ = TriggerAutoSummaryAsync(article);
                 }
             }
+
+            return needsFullWebStory &&
+                   !string.IsNullOrWhiteSpace(article.Url) &&
+                   article.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
         }
 
         private void UpdateArticleMetaLabel(NewsArticle article)
@@ -1235,6 +1513,7 @@ namespace KerkenezNews.UI.Tabs
 
                     Action updateUi = () =>
                     {
+                        _telemetryService?.UpdateActiveArticleContentLoaded(article.Id, article.ContentClean);
                         if (_currentArticle?.Id == article.Id)
                         {
                             _rtbArticleBody.Text = article.ContentClean;
@@ -1257,6 +1536,7 @@ namespace KerkenezNews.UI.Tabs
                 {
                     Action revertUi = () =>
                     {
+                        _telemetryService?.UpdateActiveArticleContentLoaded(article.Id, article.ContentClean);
                         if (_currentArticle?.Id == article.Id)
                         {
                             if (string.IsNullOrWhiteSpace(article.ContentClean))
@@ -1279,6 +1559,7 @@ namespace KerkenezNews.UI.Tabs
                 _logger.Report($"[Reader] Web article extract skipped: {ex.Message}");
                 Action revertUi = () =>
                 {
+                    _telemetryService?.UpdateActiveArticleContentLoaded(article.Id, article.ContentClean);
                     if (_currentArticle?.Id == article.Id)
                     {
                         if (string.IsNullOrWhiteSpace(article.ContentClean))
@@ -1309,18 +1590,18 @@ namespace KerkenezNews.UI.Tabs
             AdjustTitleScroll();
             _lblArticleMeta.Text = $"{Lang.T(StringKeys.HeadMetaSource)} -   •   {Lang.T(StringKeys.HeadMetaPublished)} -";
             _btnOpenInBrowser.Enabled = false;
-            _btnFetchFullStory.Enabled = false;
             _btnBookmark.Enabled = false;
             _btnBookmark.Text = "⭐";
             _rtbArticleBody.Clear();
             _txtSummary.Clear();
-            _lblSummaryHint.Text = Lang.T(StringKeys.HeadAiSummaryHint);
+            if (_btnAskMore != null) _btnAskMore.Enabled = false;
             UpdateSummaryPaneVisibility(null);
         }
 
         public async Task SyncFeedsAsync()
         {
             if (_syncCts != null) return;
+            ClearAllAskMoreSessions();
             _syncCts = new CancellationTokenSource();
 
             _progressBar.Visible = true;
@@ -1439,11 +1720,17 @@ namespace KerkenezNews.UI.Tabs
 
         private async Task TriggerAutoSummaryAsync(NewsArticle article)
         {
+            bool semaphoreAcquired = false;
             try
             {
                 _activeArticleSummaryCts?.Cancel();
                 _activeArticleSummaryCts = new CancellationTokenSource();
                 var token = _activeArticleSummaryCts.Token;
+
+                await _summaryQueueSemaphore.WaitAsync(token);
+                semaphoreAcquired = true;
+
+                if (token.IsCancellationRequested || this.IsDisposed) return;
 
                 // Auto-start llama-server if selected and not running
                 if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
@@ -1476,14 +1763,14 @@ namespace KerkenezNews.UI.Tabs
                         if (_currentArticle?.Id == article.Id)
                         {
                             _txtSummary.Text = article.Summary;
-                            _lblSummaryHint.Text = _configService.Settings.GetEffectiveModelName();
+                            _telemetryService?.UpdateActiveArticleSummaryState(article.Id, article.Summary, !_middleSplit.Panel2Collapsed);
                         }
                     };
 
                     if (this.InvokeRequired) this.BeginInvoke(updateUi);
                     else updateUi();
 
-                    if (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload)
+                    if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
                     {
                         _logger.Report("[AI] Unloading model from VRAM as configured (KeepModelInVram=false)...");
                         _llamaManager.Stop(_logger);
@@ -1491,10 +1778,29 @@ namespace KerkenezNews.UI.Tabs
                 }
             }
             catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
+            catch (RateLimitExceededException rle)
+            {
+                _logger.Report($"[AI] Auto-summary paused due to Cloud rate limit for '{article.Title}': {rle.Message}");
+                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                {
+                    _llamaManager.Stop(_logger);
+                }
+                Action rateLimitUi = () =>
+                {
+                    if (_currentArticle?.Id == article.Id)
+                    {
+                        _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds);
+                        _topBarToolTip.SetToolTip(_txtSummary, Lang.Format(StringKeys.HeadSummaryBoxRateLimitTip, rle.RetryAfterSeconds, 0, 1));
+                    }
+                };
+                if (this.InvokeRequired) this.BeginInvoke(rateLimitUi);
+                else rateLimitUi();
+            }
             catch (Exception ex)
             {
                 _logger.Report($"[AI] Auto-summary error for '{article.Title}': {ex.Message}");
-                if (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload)
+                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
                 {
                     _llamaManager.Stop(_logger);
                 }
@@ -1508,11 +1814,19 @@ namespace KerkenezNews.UI.Tabs
                 if (this.InvokeRequired) this.BeginInvoke(errorUi);
                 else errorUi();
             }
+            finally
+            {
+                if (semaphoreAcquired)
+                {
+                    try { _summaryQueueSemaphore.Release(); } catch { }
+                }
+            }
         }
 
         private async Task SummarizeCurrentArticleAsync()
         {
-            if (_currentArticle == null) return;
+            var targetArticle = _currentArticle;
+            if (targetArticle == null) return;
 
             if (_configService.Settings.IsAiDisabled)
             {
@@ -1521,35 +1835,63 @@ namespace KerkenezNews.UI.Tabs
             }
 
             _txtSummary.Text = Lang.T(StringKeys.HeadAiSummarizing);
-            _lblSummaryHint.Text = Lang.T(StringKeys.HeadAiSummarizing);
             _middleSplit.Panel2Collapsed = false;
 
-            // Start llama-server if needed
-            if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
-                _configService.Settings.AutoStartLlamaServer &&
-                !_llamaManager.IsRunning)
+            bool semaphoreAcquired = false;
+            try
             {
-                _logger.Report("[AI] Starting llama-server for single article summary...");
-                await _llamaManager.StartAsync(
-                    _configService.Settings.LlamaModelPath,
-                    _configService.Settings.LlamaServerPort,
-                    _configService.Settings.LlamaGpuLayers,
-                    _configService.Settings.LlamaContextSize,
-                    _logger);
+                await _summaryQueueSemaphore.WaitAsync();
+                semaphoreAcquired = true;
+                if (this.IsDisposed) return;
+
+                // Start llama-server if needed
+                if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
+                    _configService.Settings.AutoStartLlamaServer &&
+                    !_llamaManager.IsRunning)
+                {
+                    _logger.Report("[AI] Starting llama-server for single article summary...");
+                    await _llamaManager.StartAsync(
+                        _configService.Settings.LlamaModelPath,
+                        _configService.Settings.LlamaServerPort,
+                        _configService.Settings.LlamaGpuLayers,
+                        _configService.Settings.LlamaContextSize,
+                        _logger);
+                }
+
+                _logger.Report($"[AI] Summarizing article: '{targetArticle.Title}' via {_configService.Settings.GetBackendDisplayName()}");
+                string summary = await _llmService.SummarizeArticleAsync(targetArticle, _configService.Settings);
+                targetArticle.Summary = summary;
+                _storageService.UpdateArticle(targetArticle);
+
+                _logger.Report($"[AI] Single brief completed for '{targetArticle.Title}'.");
+                if (_currentArticle?.Id == targetArticle.Id)
+                {
+                    DisplayArticle(targetArticle);
+                    _telemetryService?.UpdateActiveArticleSummaryState(targetArticle.Id, targetArticle.Summary, !_middleSplit.Panel2Collapsed);
+                }
             }
-
-            _logger.Report($"[AI] Summarizing article: '{_currentArticle.Title}' via {_configService.Settings.GetBackendDisplayName()}");
-            string summary = await _llmService.SummarizeArticleAsync(_currentArticle, _configService.Settings);
-            _currentArticle.Summary = summary;
-            _storageService.UpdateArticle(_currentArticle);
-
-            _logger.Report($"[AI] Single brief completed for '{_currentArticle.Title}'.");
-            DisplayArticle(_currentArticle);
-
-            if (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload)
+            catch (ObjectDisposedException) { }
+            catch (RateLimitExceededException rle)
             {
-                _logger.Report("[AI] Unloading model from VRAM as configured (KeepModelInVram=false)...");
-                _llamaManager.Stop(_logger);
+                _logger.Report($"[AI] Single brief hit Cloud rate limit: {rle.Message}");
+                if (_currentArticle?.Id == targetArticle.Id)
+                {
+                    _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds);
+                    _topBarToolTip.SetToolTip(_txtSummary, Lang.Format(StringKeys.HeadSummaryBoxRateLimitTip, rle.RetryAfterSeconds, 0, 1));
+                }
+            }
+            finally
+            {
+                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                {
+                    _logger.Report("[AI] Unloading model from VRAM as configured (KeepModelInVram=false)...");
+                    _llamaManager.Stop(_logger);
+                }
+
+                if (semaphoreAcquired)
+                {
+                    try { _summaryQueueSemaphore.Release(); } catch { }
+                }
             }
         }
 
@@ -1558,39 +1900,403 @@ namespace KerkenezNews.UI.Tabs
             if (!string.IsNullOrWhiteSpace(_txtSummary.Text))
             {
                 Clipboard.SetText(_txtSummary.Text);
-                _logger.Report("[Summary] AI Executive brief copied to clipboard.");
-                MessageBox.Show("AI Executive Brief copied to clipboard!", "Copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (_currentArticle != null)
+                {
+                    _telemetryService?.RecordSummaryCopied(_currentArticle.Id);
+                }
+                _logger.Report("[Summary] AI Summary copied to clipboard.");
+                MessageBox.Show("AI Summary copied to clipboard!", "Copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
-        private void OnExportClick(object? sender, EventArgs e)
+        private async Task SummarizeAllUnsummarizedAsync()
         {
-            if (_currentArticle == null) return;
-
-            using var sfd = new SaveFileDialog
+            if (_batchSummaryCts != null)
             {
-                Filter = "Markdown (*.md)|*.md|Text File (*.txt)|*.txt",
-                FileName = $"{SanitizeFileName(_currentArticle.Title)}.md"
-            };
+                _batchSummaryCts.Cancel();
+                _logger.Report("[AI] Cancelling batch summarization...");
+                _btnSummarizeAll.Text = "⏳ Stopping...";
+                _btnSummarizeAll.Enabled = false;
+                return;
+            }
 
-            if (sfd.ShowDialog(this) == DialogResult.OK)
+            if (_configService.Settings.IsAiDisabled)
             {
-                var sb = new System.Text.StringBuilder();
-                sb.AppendLine($"# {_currentArticle.Title}");
-                sb.AppendLine($"**Source:** {_currentArticle.FeedName} | **Published:** {_currentArticle.PublishedUtc:u} | **Link:** {_currentArticle.Url}");
-                sb.AppendLine();
-                if (!string.IsNullOrWhiteSpace(_currentArticle.Summary))
+                MessageBox.Show("AI backend is disabled in Settings.", "AI Disabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var unsummarized = _displayedArticles
+                .Where(a => string.IsNullOrWhiteSpace(a.Summary))
+                .ToList();
+
+            if (unsummarized.Count == 0)
+            {
+                MessageBox.Show(Lang.T(StringKeys.HeadSummarizeAllNone), "Summarize All", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            _batchSummaryCts = new CancellationTokenSource();
+            var token = _batchSummaryCts.Token;
+
+            _btnSummarizeAll.Text = $"⏹️ Stop (0/{unsummarized.Count})";
+            _topBarToolTip.SetToolTip(_btnSummarizeAll, "Click to cancel batch summarization");
+            _progressBar.Visible = true;
+            _progressBar.Style = ProgressBarStyle.Blocks;
+            _progressBar.Minimum = 0;
+            _progressBar.Maximum = unsummarized.Count;
+            _progressBar.Value = 0;
+
+            bool startedLlama = false;
+            _isBatchSummarizing = true;
+            try
+            {
+                if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
+                    _configService.Settings.AutoStartLlamaServer &&
+                    !_llamaManager.IsRunning)
                 {
-                    sb.AppendLine("## AI Executive Summary");
-                    sb.AppendLine(_currentArticle.Summary);
-                    sb.AppendLine();
+                    bool initSemAcquired = false;
+                    try
+                    {
+                        await _summaryQueueSemaphore.WaitAsync(token);
+                        initSemAcquired = true;
+                        if (!token.IsCancellationRequested && !_llamaManager.IsRunning)
+                        {
+                            _logger.Report("[AI] Starting llama-server for batch summarization...");
+                            startedLlama = true;
+                            await _llamaManager.StartAsync(
+                                _configService.Settings.LlamaModelPath,
+                                _configService.Settings.LlamaServerPort,
+                                _configService.Settings.LlamaGpuLayers,
+                                _configService.Settings.LlamaContextSize,
+                                _logger,
+                                token);
+                        }
+                    }
+                    finally
+                    {
+                        if (initSemAcquired)
+                        {
+                            try { _summaryQueueSemaphore.Release(); } catch { }
+                        }
+                    }
                 }
-                sb.AppendLine("## Article Content");
-                sb.AppendLine(_currentArticle.ContentClean);
 
-                File.WriteAllText(sfd.FileName, sb.ToString());
-                _logger.Report($"[Export] Article '{_currentArticle.Title}' exported to '{sfd.FileName}'.");
-                MessageBox.Show("Article successfully exported!", "Exported", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                int processed = 0;
+                int batchSize = Math.Clamp(_configService.Settings.BatchSummarizeSize, 1, 10);
+                int consecutiveRateLimits = 0;
+
+                if (batchSize <= 1)
+                {
+                    for (int i = 0; i < unsummarized.Count; i++)
+                    {
+                        if (token.IsCancellationRequested) break;
+
+                        var article = unsummarized[i];
+                        _logger.Report($"[AI] ({i + 1}/{unsummarized.Count}) Summarizing: '{article.Title}' [{article.FeedName}]");
+
+                        string summary;
+                        try
+                        {
+                            bool itemSemAcquired = false;
+                            try
+                            {
+                                await _summaryQueueSemaphore.WaitAsync(token);
+                                itemSemAcquired = true;
+                                summary = await _llmService.SummarizeArticleAsync(article, _configService.Settings, token);
+                            }
+                            finally
+                            {
+                                if (itemSemAcquired)
+                                {
+                                    try { _summaryQueueSemaphore.Release(); } catch { }
+                                }
+                            }
+                            consecutiveRateLimits = 0;
+                        }
+                        catch (RateLimitExceededException rle)
+                        {
+                            consecutiveRateLimits++;
+                            if (rle.IsDailyQuotaExhausted || consecutiveRateLimits >= 3)
+                            {
+                                _logger.Report($"[AI] Cloud rate limit / daily quota reached ({rle.Message}). Halting batch summarization.");
+                                MessageBox.Show(
+                                    Lang.Format(StringKeys.HeadRateLimitDailyQuotaExhausted, processed),
+                                    "Quota Limit Reached",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Warning);
+                                break;
+                            }
+
+                            int waitSec = rle.RetryAfterSeconds;
+                            if (consecutiveRateLimits == 2) waitSec = Math.Max(waitSec, 45);
+                            _logger.Report($"[AI] Cloud rate limit reached (HTTP 429). Cooling down for {waitSec}s before retrying article {i + 1}/{unsummarized.Count}...");
+
+                            await RunRateLimitCooldownAsync(waitSec, processed, unsummarized.Count, token);
+
+                            if (token.IsCancellationRequested) break;
+
+                            i--;
+                            continue;
+                        }
+
+                        if (!token.IsCancellationRequested && !string.IsNullOrWhiteSpace(summary) && !summary.StartsWith("(Could not reach"))
+                        {
+                            article.Summary = summary;
+                            _storageService.UpdateArticle(article);
+
+                            if (_currentArticle?.Id == article.Id)
+                            {
+                                Action updateUi = () => DisplayArticle(article);
+                                if (this.InvokeRequired) this.BeginInvoke(updateUi);
+                                else updateUi();
+                            }
+                            processed++;
+                        }
+
+                        int currentVal = i + 1;
+                        Action updateProg = () =>
+                        {
+                            if (!this.IsDisposed)
+                            {
+                                _progressBar.Value = Math.Min(currentVal, _progressBar.Maximum);
+                                _btnSummarizeAll.Text = $"⏹️ Stop ({currentVal}/{unsummarized.Count})";
+                            }
+                        };
+                        if (this.InvokeRequired) this.BeginInvoke(updateProg);
+                        else updateProg();
+
+                        // Gentle pacing for Cloud API in single-article mode
+                        if (string.Equals(_configService.Settings.AiBackend, "Cloud", StringComparison.OrdinalIgnoreCase) && i < unsummarized.Count - 1)
+                        {
+                            await Task.Delay(2000, token);
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < unsummarized.Count; i += batchSize)
+                    {
+                        if (token.IsCancellationRequested) break;
+
+                        var batch = unsummarized.Skip(i).Take(batchSize).ToList();
+                        int batchEnd = Math.Min(i + batch.Count, unsummarized.Count);
+                        _logger.Report($"[AI] Batch ({i + 1}-{batchEnd}/{unsummarized.Count}) Summarizing {batch.Count} articles...");
+
+                        try
+                        {
+                            bool batchSemAcquired = false;
+                            try
+                            {
+                                await _summaryQueueSemaphore.WaitAsync(token);
+                                batchSemAcquired = true;
+                                await _llmService.SummarizeArticlesBatchAsync(batch, _configService.Settings, token);
+                            }
+                            finally
+                            {
+                                if (batchSemAcquired)
+                                {
+                                    try { _summaryQueueSemaphore.Release(); } catch { }
+                                }
+                            }
+                            consecutiveRateLimits = 0;
+                        }
+                        catch (RateLimitExceededException rle)
+                        {
+                            consecutiveRateLimits++;
+                            if (rle.IsDailyQuotaExhausted || consecutiveRateLimits >= 3)
+                            {
+                                _logger.Report($"[AI] Cloud rate limit / daily quota reached ({rle.Message}). Halting batch summarization.");
+                                MessageBox.Show(
+                                    Lang.Format(StringKeys.HeadRateLimitDailyQuotaExhausted, processed),
+                                    "Quota Limit Reached",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Warning);
+                                break;
+                            }
+
+                            int waitSec = rle.RetryAfterSeconds;
+                            if (consecutiveRateLimits == 2) waitSec = Math.Max(waitSec, 45);
+                            _logger.Report($"[AI] Cloud rate limit reached (HTTP 429). Cooling down for {waitSec}s before retrying batch {i + 1}-{batchEnd}/{unsummarized.Count}...");
+
+                            await RunRateLimitCooldownAsync(waitSec, processed, unsummarized.Count, token);
+
+                            if (token.IsCancellationRequested) break;
+
+                            i -= batchSize;
+                            continue;
+                        }
+
+                        if (token.IsCancellationRequested) break;
+
+                        foreach (var article in batch)
+                        {
+                            if (!string.IsNullOrWhiteSpace(article.Summary) && !article.Summary.StartsWith("(Could not reach"))
+                            {
+                                _storageService.UpdateArticle(article);
+
+                                if (_currentArticle?.Id == article.Id)
+                                {
+                                    Action updateUi = () => DisplayArticle(article);
+                                    if (this.InvokeRequired) this.BeginInvoke(updateUi);
+                                    else updateUi();
+                                }
+                                processed++;
+                            }
+                        }
+
+                        int currentVal = batchEnd;
+                        Action updateProg = () =>
+                        {
+                            if (!this.IsDisposed)
+                            {
+                                _progressBar.Value = Math.Min(currentVal, _progressBar.Maximum);
+                                _btnSummarizeAll.Text = $"⏹️ Stop ({currentVal}/{unsummarized.Count})";
+                            }
+                        };
+                        if (this.InvokeRequired) this.BeginInvoke(updateProg);
+                        else updateProg();
+
+                        if (string.Equals(_configService.Settings.AiBackend, "Cloud", StringComparison.OrdinalIgnoreCase) && batchEnd < unsummarized.Count)
+                        {
+                            await Task.Delay(2000, token);
+                        }
+                    }
+                }
+
+                _logger.Report($"[AI] Batch summarization completed. Processed {processed} of {unsummarized.Count} articles.");
+                if (!token.IsCancellationRequested)
+                {
+                    MessageBox.Show(Lang.Format(StringKeys.HeadSummarizeAllDone, processed), "Summarize All", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.Report("[AI] Batch summarization was cancelled by user.");
+            }
+            catch (Exception ex)
+            {
+                _logger.Report($"[AI] Batch summarization error: {ex.Message}");
+                MessageBox.Show($"Batch summarization error: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _isBatchSummarizing = false;
+                _isRateLimitCooldownActive = false;
+                _rateLimitRemainingSeconds = 0;
+
+                if (startedLlama || !_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload)
+                {
+                    if (_summaryQueueSemaphore.CurrentCount > 0)
+                    {
+                        _logger.Report("[AI] Unloading model from VRAM as configured...");
+                        _llamaManager.Stop(_logger);
+                    }
+                }
+
+                _batchSummaryCts?.Dispose();
+                _batchSummaryCts = null;
+
+                Action finishUi = () =>
+                {
+                    if (!this.IsDisposed)
+                    {
+                        UpdateSummaryBoxCooldownUi();
+                        StatusUpdated?.Invoke(Lang.T(StringKeys.StatusReady), "");
+                        _progressBar.Visible = false;
+                        _progressBar.Style = ProgressBarStyle.Marquee;
+                        _btnSummarizeAll.Enabled = true;
+                        _btnSummarizeAll.Text = "✨ " + Lang.T(StringKeys.HeadSummarizeAll);
+                        _topBarToolTip.SetToolTip(_btnSummarizeAll, Lang.T(StringKeys.HeadSummarizeAllTip));
+                    }
+                };
+                if (this.InvokeRequired) this.BeginInvoke(finishUi);
+                else finishUi();
+            }
+        }
+
+        private async Task RunRateLimitCooldownAsync(int totalSeconds, int processed, int total, CancellationToken token)
+        {
+            _isRateLimitCooldownActive = true;
+            _rateLimitProcessedCount = processed;
+            _rateLimitTotalCount = total;
+
+            try
+            {
+                for (int s = totalSeconds; s > 0; s--)
+                {
+                    if (token.IsCancellationRequested) break;
+                    _rateLimitRemainingSeconds = s;
+
+                    // 1. Silent countdown at bottom left
+                    string statusMsg = Lang.Format(StringKeys.StatusRateLimitCooldown, s, processed, total);
+                    StatusUpdated?.Invoke(statusMsg, "");
+
+                    // 2. Update tooltip on summary box if current article is unsummarized
+                    Action updateSummaryBox = () =>
+                    {
+                        if (!this.IsDisposed)
+                        {
+                            UpdateSummaryBoxCooldownUi();
+                        }
+                    };
+                    if (this.InvokeRequired) this.BeginInvoke(updateSummaryBox);
+                    else updateSummaryBox();
+
+                    await Task.Delay(1000, token);
+                }
+            }
+            finally
+            {
+                _isRateLimitCooldownActive = false;
+                _rateLimitRemainingSeconds = 0;
+
+                Action clearSummaryBox = () =>
+                {
+                    if (!this.IsDisposed)
+                    {
+                        UpdateSummaryBoxCooldownUi();
+                    }
+                };
+                if (this.InvokeRequired) this.BeginInvoke(clearSummaryBox);
+                else clearSummaryBox();
+            }
+        }
+
+        private void UpdateSummaryBoxCooldownUi()
+        {
+            if (_currentArticle == null)
+            {
+                _topBarToolTip.SetToolTip(_txtSummary, null);
+                return;
+            }
+
+            // The tooltip only shows in the not yet summarized summaries's summary box
+            if (string.IsNullOrWhiteSpace(_currentArticle.Summary))
+            {
+                if (_isRateLimitCooldownActive)
+                {
+                    string tipText = Lang.Format(StringKeys.HeadSummaryBoxRateLimitTip, _rateLimitRemainingSeconds, _rateLimitProcessedCount, _rateLimitTotalCount);
+                    _topBarToolTip.SetToolTip(_txtSummary, tipText);
+
+                    if (string.IsNullOrWhiteSpace(_txtSummary.Text) || _txtSummary.Text.StartsWith("⏳"))
+                    {
+                        _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, _rateLimitRemainingSeconds);
+                    }
+                }
+                else
+                {
+                    _topBarToolTip.SetToolTip(_txtSummary, null);
+                    if (_txtSummary.Text.StartsWith("⏳"))
+                    {
+                        _txtSummary.Text = string.Empty;
+                    }
+                }
+            }
+            else
+            {
+                // Already summarized article: NO rate limit tooltip on the summary box!
+                _topBarToolTip.SetToolTip(_txtSummary, null);
             }
         }
 
@@ -1602,6 +2308,7 @@ namespace KerkenezNews.UI.Tabs
                 {
                     _logger.Report($"[Browser] Opening URL: {_currentArticle.Url}");
                     Process.Start(new ProcessStartInfo(_currentArticle.Url) { UseShellExecute = true });
+                    _telemetryService?.RecordOpenInBrowser(_currentArticle, GetFeedCategoryName(_currentArticle.FeedId), fromSavedView: false);
                 }
                 catch { }
             }
@@ -1614,6 +2321,7 @@ namespace KerkenezNews.UI.Tabs
             _currentArticle.IsBookmarked = !_currentArticle.IsBookmarked;
             _btnBookmark.Text = _currentArticle.IsBookmarked ? "⭐" : "☆";
             _storageService.UpdateArticle(_currentArticle);
+            _telemetryService?.RecordBookmarkToggled(_currentArticle, _currentArticle.IsBookmarked, GetFeedCategoryName(_currentArticle.FeedId), fromSavedView: false);
             _logger.Report($"[Bookmark] '{_currentArticle.Title}' {(_currentArticle.IsBookmarked ? "saved" : "unsaved")}.");
         }
 
@@ -1622,23 +2330,331 @@ namespace KerkenezNews.UI.Tabs
             if (_currentArticle == null) return;
             _currentArticle.IsRead = !_currentArticle.IsRead;
             _storageService.UpdateArticle(_currentArticle);
+            _telemetryService?.RecordReadStateToggled(_currentArticle.Id, _currentArticle.IsRead);
             _logger.Report($"[ReadState] '{_currentArticle.Title}' marked as {(_currentArticle.IsRead ? "read" : "unread")}.");
             ApplyFilter();
         }
 
-        private static string SanitizeFileName(string name)
+        private void ClearAllAskMoreSessions()
         {
-            foreach (char c in Path.GetInvalidFileNameChars())
+            if (_openAskMoreForms != null && _openAskMoreForms.Count > 0)
             {
-                name = name.Replace(c, '_');
+                var formsToClose = _openAskMoreForms.Values.ToList();
+                _openAskMoreForms.Clear();
+                foreach (var openForm in formsToClose)
+                {
+                    if (!openForm.IsDisposed)
+                    {
+                        try { openForm.Close(); } catch { }
+                    }
+                }
             }
-            return name.Length > 40 ? name.Substring(0, 40) : name;
+
+            _askMoreSessions?.Clear();
+        }
+
+        private void OnAskMoreClick(object? sender, EventArgs e)
+        {
+            var article = _currentArticle;
+            if (article == null || _configService.Settings.IsAiDisabled) return;
+
+            string key = AskMoreSession.BuildKey(article);
+            if (_openAskMoreForms != null && _openAskMoreForms.TryGetValue(key, out var existing) && !existing.IsDisposed)
+            {
+                if (existing.WindowState == FormWindowState.Minimized)
+                {
+                    existing.WindowState = FormWindowState.Normal;
+                }
+                existing.BringToFront();
+                existing.Focus();
+                return;
+            }
+
+            _askMoreSessions ??= new Dictionary<string, AskMoreSession>(StringComparer.OrdinalIgnoreCase);
+            _openAskMoreForms ??= new Dictionary<string, AskMoreForm>(StringComparer.OrdinalIgnoreCase);
+
+            if (!_askMoreSessions.TryGetValue(key, out var session))
+            {
+                session = new AskMoreSession
+                {
+                    ArticleKey = key,
+                    FeedId = article.FeedId
+                };
+                _askMoreSessions[key] = session;
+            }
+
+            var popup = new AskMoreForm(
+                article,
+                session,
+                _configService,
+                _llamaManager,
+                _llmService,
+                _summaryQueueSemaphore,
+                () => _isBatchSummarizing,
+                _logger,
+                (status, vram) => StatusUpdated?.Invoke(status, vram),
+                this.FindForm());
+
+            _openAskMoreForms[key] = popup;
+            _telemetryService?.RecordAskMoreOpened(article, GetFeedCategoryName(article.FeedId));
+            popup.QuestionSubmitted += () => _telemetryService?.RecordAskMoreQuestionSubmitted(article.Id);
+            popup.ChatModeEntered += () => _telemetryService?.RecordAskMoreChatModeEntered(article.Id);
+            popup.AnswerRetried += () => _telemetryService?.RecordAskMoreRetry(article.Id);
+            popup.AnswerCopied += () => _telemetryService?.RecordAskMoreAnswerCopied(article.Id);
+            popup.AnswerLinkClicked += _ => _telemetryService?.RecordAskMoreLinkClicked(article.Id);
+            popup.FormClosed += (s, args) =>
+            {
+                _telemetryService?.RecordAskMoreClosed(article.Id);
+                if (_openAskMoreForms != null && _openAskMoreForms.TryGetValue(key, out var tracked) && ReferenceEquals(tracked, popup))
+                {
+                    _openAskMoreForms.Remove(key);
+                }
+            };
+
+            popup.Show(this.FindForm());
+        }
+
+        private void InitializeTelemetryTimer()
+        {
+            _dwellTickWatch.Start();
+            _impressionWatch.Start();
+            _telemetryTimer = new System.Windows.Forms.Timer { Interval = 500 };
+            _telemetryTimer.Tick += OnTelemetryTimerTick;
+            _telemetryTimer.Start();
+        }
+
+        private void OnTelemetryTimerTick(object? sender, EventArgs e)
+        {
+            if (this.IsDisposed || _telemetryService == null || !_telemetryService.IsEnabled) return;
+
+            double deltaMs = _dwellTickWatch.Elapsed.TotalMilliseconds;
+            _dwellTickWatch.Restart();
+
+            bool isUserActive = NativeMethods.GetSystemIdleTime() < TimeSpan.FromSeconds(45);
+            Form? mainForm = this.FindForm();
+            Form? activeForm = Form.ActiveForm;
+
+            bool mainFormFocused = isUserActive &&
+                                   mainForm != null &&
+                                   activeForm != null &&
+                                   ReferenceEquals(activeForm, mainForm) &&
+                                   mainForm.WindowState != FormWindowState.Minimized;
+
+            bool readerFocused = mainFormFocused && this.Visible;
+
+            string? focusedAskMoreArticleId = null;
+            if (isUserActive && activeForm is AskMoreForm amf && !amf.IsDisposed && ReferenceEquals(amf.Owner, mainForm))
+            {
+                focusedAskMoreArticleId = amf.ArticleId;
+            }
+
+            _telemetryService.TickActiveDwell(deltaMs, readerFocused, focusedAskMoreArticleId);
+
+            if (readerFocused && _currentArticle != null)
+            {
+                SampleCurrentArticleScroll();
+            }
+
+            _telemetryTickCounter++;
+            if (_telemetryTickCounter % 2 == 0)
+            {
+                double impressionDeltaMs = _impressionWatch.Elapsed.TotalMilliseconds;
+                _impressionWatch.Restart();
+                UpdateExposedImpressions(impressionDeltaMs, readerFocused);
+            }
+        }
+
+        private void SampleCurrentArticleScroll()
+        {
+            if (_currentArticle == null || _rtbArticleBody == null || _rtbArticleBody.IsDisposed || !_rtbArticleBody.IsHandleCreated)
+            {
+                return;
+            }
+
+            if (NativeMethods.TryGetVerticalScrollState(_rtbArticleBody.Handle, out bool isScrollable, out double scrollDepth))
+            {
+                _telemetryService?.RecordActiveScrollSample(_currentArticle.Id, isScrollable, scrollDepth);
+            }
+        }
+
+        private void UpdateExposedImpressions(double deltaMs, bool isListActive)
+        {
+            if (!isListActive || _lvArticles == null || _lvArticles.IsDisposed || !_lvArticles.IsHandleCreated || _lvArticles.Items.Count == 0)
+            {
+                return;
+            }
+
+            Rectangle clientRect = _lvArticles.ClientRectangle;
+            int headerH = NativeMethods.GetListViewHeaderHeight(_lvArticles.Handle);
+            if (clientRect.Height <= headerH) return;
+
+            var currentlyVisibleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _lvArticles.Items.Count; i++)
+            {
+                ListViewItem item = _lvArticles.Items[i];
+                if (item.Tag is not NewsArticle article) continue;
+
+                Rectangle bounds;
+                try
+                {
+                    bounds = item.Bounds;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (bounds.IsEmpty) continue;
+                bool isVisible = bounds.Bottom > headerH && bounds.Top < clientRect.Height;
+                if (!isVisible) continue;
+
+                currentlyVisibleIds.Add(article.Id);
+                if (!_exposedImpressions.TryGetValue(article.Id, out var state))
+                {
+                    state = new ExposedHeadlineState(article, i);
+                    _exposedImpressions[article.Id] = state;
+                }
+                else
+                {
+                    state.ListPosition = i;
+                }
+
+                state.VisibleExposureMs += (long)Math.Round(Math.Clamp(deltaMs, 0.0, 2500.0));
+            }
+
+            // Emit scrolled-past skip signals only if user actually engaged in browsing this view
+            bool hasBrowsingIntent = _viewClickCount > 0 || currentlyVisibleIds.Count > 0;
+            if (!hasBrowsingIntent) return;
+
+            foreach (var kv in _exposedImpressions)
+            {
+                var state = kv.Value;
+                if (state.SkipEmitted || state.WasClicked || state.Article.IsRead) continue;
+                if (state.VisibleExposureMs < 1500) continue;
+                if (currentlyVisibleIds.Contains(state.Article.Id)) continue;
+
+                // Item scrolled out of viewport after >= 1.5s visible exposure without being clicked
+                if (_viewClickCount > 0 || state.VisibleExposureMs >= 2500)
+                {
+                    state.SkipEmitted = true;
+                    _telemetryService?.RecordImpressionSkip(
+                        state.Article,
+                        state.ListPosition,
+                        _displayedArticles.Count,
+                        BuildTelemetryFilterContext(),
+                        GetFeedCategoryName(state.Article.FeedId),
+                        state.VisibleExposureMs,
+                        TelemetrySkipReasons.ScrolledPast,
+                        _viewClickCount,
+                        GetRecommendationBucket(state.Article.Id));
+                }
+            }
+        }
+
+        private void FlushQualifiedImpressions(string skipReason, long minExposureMs)
+        {
+            if (_telemetryService == null || !_telemetryService.IsEnabled) return;
+
+            foreach (var kv in _exposedImpressions)
+            {
+                var state = kv.Value;
+                if (state.SkipEmitted || state.WasClicked || state.Article.IsRead) continue;
+                if (state.VisibleExposureMs < minExposureMs) continue;
+
+                state.SkipEmitted = true;
+                _telemetryService.RecordImpressionSkip(
+                    state.Article,
+                    state.ListPosition,
+                    _displayedArticles.Count,
+                    BuildTelemetryFilterContext(),
+                    GetFeedCategoryName(state.Article.FeedId),
+                    state.VisibleExposureMs,
+                    skipReason,
+                    _viewClickCount,
+                    GetRecommendationBucket(state.Article.Id));
+            }
+        }
+
+        private string? GetRecommendationBucket(string articleId)
+        {
+            if (_currentSortMode != HeadlineSortMode.Recommended || string.IsNullOrEmpty(articleId))
+            {
+                return null;
+            }
+            return _currentRecommendationBuckets.TryGetValue(articleId, out var bucket) ? bucket : null;
+        }
+
+        private TelemetryFilterContext BuildTelemetryFilterContext()
+        {
+            var (sortCol, sortOrd) = _currentSortMode switch
+            {
+                HeadlineSortMode.Recommended => ("recommended", "auto"),
+                HeadlineSortMode.DateDesc => ("date", "desc"),
+                HeadlineSortMode.DateAsc => ("date", "asc"),
+                HeadlineSortMode.TitleAsc => ("title", "asc"),
+                HeadlineSortMode.TitleDesc => ("title", "desc"),
+                HeadlineSortMode.SourceAsc => ("source", "asc"),
+                HeadlineSortMode.SourceDesc => ("source", "desc"),
+                _ => ("recommended", "auto")
+            };
+
+            string query = _txtSearch?.Text?.Trim() ?? string.Empty;
+
+            return new TelemetryFilterContext
+            {
+                CategoryFilter = _cboCategoryFilter?.SelectedIndex > 0 ? _cboCategoryFilter.SelectedItem?.ToString() : "All",
+                AiFilter = null,
+                HasSearchQuery = !string.IsNullOrEmpty(query),
+                SearchQueryLength = query.Length,
+                SortColumn = sortCol,
+                SortOrder = sortOrd,
+                OnlyUnread = _configService.Settings.OnlyUnread,
+                AiBackendMode = _configService.Settings.IsAiDisabled ? "Disabled" : _configService.Settings.AiBackend
+            };
+        }
+
+        private string GetFeedCategoryName(string feedId)
+        {
+            if (string.IsNullOrWhiteSpace(feedId)) return string.Empty;
+            var feed = _storageService.GetFeeds().FirstOrDefault(f => f.Id == feedId);
+            return feed?.Category.ToString() ?? string.Empty;
+        }
+
+        public void FinalizeTelemetrySession()
+        {
+            if (_viewClickCount > 0)
+            {
+                FlushQualifiedImpressions(TelemetrySkipReasons.ClickedSibling, minExposureMs: 1500);
+            }
+            _telemetryService?.EndCurrentArticleVisit();
         }
 
         public void CancelOperations()
         {
             _syncCts?.Cancel();
             _activeArticleSummaryCts?.Cancel();
+            _batchSummaryCts?.Cancel();
+            ClearAllAskMoreSessions();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try
+                {
+                    _telemetryTimer?.Stop();
+                    _telemetryTimer?.Dispose();
+                }
+                catch { }
+                CancelOperations();
+                _topBarToolTip?.Dispose();
+                if (_summaryQueueSemaphore.CurrentCount > 0)
+                {
+                    try { _summaryQueueSemaphore.Dispose(); } catch { }
+                }
+            }
+            base.Dispose(disposing);
         }
     }
 }

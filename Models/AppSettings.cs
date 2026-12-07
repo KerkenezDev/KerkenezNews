@@ -17,13 +17,16 @@ namespace KerkenezNews.Models
         // AI Backend Selection ("LlamaCpp", "Ollama", "Cloud", "None")
         public string AiBackend { get; set; } = "LlamaCpp";
 
-        // Power Management: Auto No-AI on Battery Power
+        // Power Management: Auto No-AI on Battery Power (Reserved for local LLMs)
         public bool DisableAiOnBattery { get; set; } = false;
 
         public bool IsExplicitAiDisabled => string.Equals(AiBackend, "None", StringComparison.OrdinalIgnoreCase) ||
                                             string.Equals(AiBackend, "Disabled", StringComparison.OrdinalIgnoreCase);
 
-        public bool IsBatterySaverActive => DisableAiOnBattery && IsRunningOnBattery();
+        public bool IsLocalAiBackend => string.Equals(AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) ||
+                                        string.Equals(AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsBatterySaverActive => DisableAiOnBattery && IsRunningOnBattery() && IsLocalAiBackend;
 
         public bool IsAiDisabled => IsExplicitAiDisabled || IsBatterySaverActive;
 
@@ -98,6 +101,12 @@ namespace KerkenezNews.Models
         /// </summary>
         public int MaxSummaryArticleChars { get; set; } = 4000;
 
+        /// <summary>
+        /// Number of articles batched per LLM request during "Summarize All" (1 = single article, 2-10 = multi-article batch).
+        /// Useful for cloud APIs to bypass RPM rate limits.
+        /// </summary>
+        public int BatchSummarizeSize { get; set; } = 1;
+
         // Feed & Sync Options
         public int FeedRefreshIntervalMinutes { get; set; } = 15;
         public int MaxArticlesPerFeed { get; set; } = 50;
@@ -107,7 +116,16 @@ namespace KerkenezNews.Models
         public bool AutoFetchFullWebContent { get; set; } = true;
         public bool AutoSummarizeOnOpen { get; set; } = true;
 
+        // Recommendations & Local Encrypted Telemetry Options
+        public bool EnableRecommendations { get; set; } = true;
+        public string RecommendationBalance { get; set; } = "Balanced";
+        public bool RecommendationPrioritizeUnread { get; set; } = true;
+        public bool RecommendationDiversityGuard { get; set; } = true;
+        public bool EnableLocalTelemetry { get; set; } = true;
+        public int TelemetryRetentionDays { get; set; } = 365;
+
         // UI & Layout Options
+        public string HeadlineSortOrder { get; set; } = nameof(HeadlineSortMode.Recommended);
         public bool CollapseSidebarByDefault { get; set; } = false;
         public double WindowWidthScale { get; set; } = 0.60;
         public double WindowHeightScale { get; set; } = 0.56;
@@ -122,7 +140,6 @@ namespace KerkenezNews.Models
         public int ColumnWidthSource { get; set; } = 70;
         public int ColumnWidthDate { get; set; } = 55;
 
-
         // System Prompt for AI News Summarizer
         public string SystemPrompt { get; set; } =
             "You are an executive news summarizer.\r\n" +
@@ -134,6 +151,16 @@ namespace KerkenezNews.Models
             "• <Takeaway 1>\r\n" +
             "• <Takeaway 2>\r\n\r\n" +
             "Impact: <Strategic context>";
+
+        // System Prompt for "Ask More" Article Q&A
+        public string AskMoreSystemPrompt { get; set; } =
+            "You are a precise assistant answering the user's question about a specific news article.\r\n" +
+            "Rules:\r\n" +
+            "1. Grounding (STRICT): Answer ONLY using information explicitly present in the provided news article (headline, source, author, publication date, article content, and links). Do NOT invent, assume, speculate, or use outside knowledge.\r\n" +
+            "2. Missing Info & Helpful Links: If the requested information is not in the article, state that clearly. If the article provides a link (including the original article URL or links mentioned in the article) where the user can learn more or find that information, include the exact link using Markdown link syntax with a clear, descriptive label: [Descriptive Label](exact_url_from_article). NEVER fabricate, shorten, or alter URLs—only use exact URLs from the article.\r\n" +
+            "3. Markdown Formatting: Write your answer in clean, well-structured Markdown (headings, bold, bullet or numbered lists, inline code, blockquotes, and [Label](url) links as appropriate).\r\n" +
+            "4. Clarity: Be concise, direct, and factual. Reply in the same language as the user's question when appropriate.\r\n" +
+            "5. Reasoning Models: If using a reasoning/thinking model, keep internal analysis brief before returning the final Markdown answer.";
 
         public static AppSettings CreateDefault() => new AppSettings();
 
