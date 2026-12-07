@@ -334,6 +334,30 @@ namespace KerkenezNews.UI
             }
         }
 
+        private static Control? GetDeepestActiveControl(Control? root)
+        {
+            Control? current = root;
+            while (current is ContainerControl container && container.ActiveControl != null && container.ActiveControl != current)
+            {
+                current = container.ActiveControl;
+            }
+            return current;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (_headlinesView != null && _headlinesView.Visible)
+            {
+                var focused = GetDeepestActiveControl(this.ActiveControl);
+                bool isAutoRepeat = (((long)msg.LParam) & 0x40000000L) != 0;
+                if (_headlinesView.TryHandleNavigationKey(keyData, focused, isAutoRepeat))
+                {
+                    return true;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private async void OnFormKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.B)

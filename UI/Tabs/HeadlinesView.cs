@@ -68,6 +68,8 @@ namespace KerkenezNews.UI.Tabs
 
         // Headlines Side Menu Controls (On Right)
         private Label _lblHeadlinesHeader = null!;
+        private Button _btnPrevArticle = null!;
+        private Button _btnNextArticle = null!;
         private SafeListView _lvArticles = null!;
         private ContextMenuStrip _contextMenu = null!;
 
@@ -80,7 +82,7 @@ namespace KerkenezNews.UI.Tabs
         private Panel _summaryCard = null!;
         private Label _lblSummaryTitle = null!;
         private Button _btnAskMore = null!;
-        private TextBox _txtSummary = null!;
+        private PlaceholderRichTextBox _txtSummary = null!;
         private Button _btnRegenerateSummary = null!;
 
         private readonly SemaphoreSlim _summaryQueueSemaphore = new SemaphoreSlim(1, 1);
@@ -98,6 +100,16 @@ namespace KerkenezNews.UI.Tabs
         private int _viewClickCount = 0;
         private bool _isPopulatingList = false;
         private readonly Dictionary<string, ExposedHeadlineState> _exposedImpressions = new Dictionary<string, ExposedHeadlineState>(StringComparer.OrdinalIgnoreCase);
+
+        // Smooth Chained Reader Scroll State (Summary -> Article Body)
+        private System.Windows.Forms.Timer _smoothScrollTimer = null!;
+        private readonly Stopwatch _smoothScrollWatch = new Stopwatch();
+        private int _scrollHoldDirection = 0; // -1 = Up, +1 = Down, 0 = None
+        private long _scrollHoldStartTicks = 0;
+        private double _pendingTapScrollPx = 0.0;
+        private double _scrollVelocityPxPerSec = 0.0;
+        private double _subPixelCarry = 0.0;
+        private bool _summaryScrollTelemetrySentForGesture = false;
 
         private sealed class ExposedHeadlineState
         {
@@ -144,6 +156,7 @@ namespace KerkenezNews.UI.Tabs
 
             InitializeComponent();
             InitializeTelemetryTimer();
+            InitializeSmoothScrollTimer();
 
             _storageService.ArticlesChanged += OnStorageArticlesChanged;
             _storageService.ArticleUpdated += OnStorageArticleUpdated;
@@ -454,7 +467,12 @@ namespace KerkenezNews.UI.Tabs
                 Font = new Font("Segoe UI", 10F)
             };
             _rtbArticleBody.VScroll += (s, e) => SampleCurrentArticleScroll();
-            _rtbArticleBody.MouseWheel += (s, e) => SampleCurrentArticleScroll();
+            _rtbArticleBody.MouseWheel += (s, e) =>
+            {
+                StopSmoothScroll();
+                SampleCurrentArticleScroll();
+            };
+            _rtbArticleBody.MouseDown += (s, e) => StopSmoothScroll();
             _rtbArticleBody.KeyUp += (s, e) => SampleCurrentArticleScroll();
             _rtbArticleBody.LinkClicked += (s, e) =>
             {
@@ -562,19 +580,28 @@ namespace KerkenezNews.UI.Tabs
             summaryHeader.Controls.Add(_lblSummaryTitle);
             summaryHeader.Controls.Add(rightSummaryFlow);
 
-            _txtSummary = new TextBox
+            _txtSummary = new PlaceholderRichTextBox
             {
                 Dock = DockStyle.Fill,
-                Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
+                WordWrap = true,
+                DetectUrls = false,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
                 BackColor = Color.FromArgb(245, 250, 255),
                 BorderStyle = BorderStyle.None,
                 Font = new Font("Segoe UI", 9.75F, FontStyle.Regular),
                 PlaceholderText = Lang.T(StringKeys.HeadAiSummaryPlaceholder)
             };
-            _txtSummary.MouseWheel += (s, e) => { if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id); };
-            _txtSummary.MouseDown += (s, e) => { if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id); };
+            _txtSummary.MouseWheel += (s, e) =>
+            {
+                StopSmoothScroll();
+                if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id);
+            };
+            _txtSummary.MouseDown += (s, e) =>
+            {
+                StopSmoothScroll();
+                if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id);
+            };
 
             _summaryCard.Controls.Add(_txtSummary);
             _summaryCard.Controls.Add(summaryHeader);
@@ -589,17 +616,80 @@ namespace KerkenezNews.UI.Tabs
                 BackColor = Color.White
             };
 
+            int headerH = (int)(32 * scale);
+            var pnlHeadlinesHeader = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = headerH,
+                BackColor = Color.White,
+                Padding = new Padding((int)(8 * scale), 0, SystemInformation.VerticalScrollBarWidth + (int)(2 * scale), 0)
+            };
+
             _lblHeadlinesHeader = new Label
             {
                 Text = Lang.Format(StringKeys.HeadArticlesCount, 0, 0),
-                Dock = DockStyle.Top,
-                Height = (int)(32 * scale),
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true,
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(40, 40, 40),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(8, 0, 0, 0),
+                Padding = new Padding(0, 0, (int)(6 * scale), 0),
                 UseMnemonic = false
             };
+
+            int navBtnW = (int)(30 * scale);
+            int navBtnH = (int)(24 * scale);
+            int navPadV = Math.Max(2, (headerH - navBtnH) / 2);
+
+            var navButtonsFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty,
+                Padding = new Padding(0, navPadV, 0, navPadV),
+                BackColor = Color.White
+            };
+
+            _btnPrevArticle = new Button
+            {
+                Text = "←",
+                UseMnemonic = false,
+                Width = navBtnW,
+                Height = navBtnH,
+                FlatStyle = FlatStyle.System,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, 0, (int)(3 * scale), 0),
+                Enabled = false,
+                AccessibleName = Lang.T(StringKeys.HeadNavPrev)
+            };
+            _btnPrevArticle.Click += (s, e) => SelectPreviousArticle();
+
+            _btnNextArticle = new Button
+            {
+                Text = "→",
+                UseMnemonic = false,
+                Width = navBtnW,
+                Height = navBtnH,
+                FlatStyle = FlatStyle.System,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Margin = Padding.Empty,
+                Enabled = false,
+                AccessibleName = Lang.T(StringKeys.HeadNavNext)
+            };
+            _btnNextArticle.Click += (s, e) => SelectNextArticle();
+
+            _topBarToolTip.SetToolTip(_btnPrevArticle, Lang.T(StringKeys.HeadNavPrevTip));
+            _topBarToolTip.SetToolTip(_btnNextArticle, Lang.T(StringKeys.HeadNavNextTip));
+
+            navButtonsFlow.Controls.Add(_btnPrevArticle);
+            navButtonsFlow.Controls.Add(_btnNextArticle);
+            pnlHeadlinesHeader.Controls.Add(_lblHeadlinesHeader);
+            pnlHeadlinesHeader.Controls.Add(navButtonsFlow);
 
             _lvArticles = new SafeListView
             {
@@ -633,7 +723,7 @@ namespace KerkenezNews.UI.Tabs
             _lvArticles.ContextMenuStrip = _contextMenu;
 
             pnlHeadlinesSide.Controls.Add(_lvArticles);
-            pnlHeadlinesSide.Controls.Add(_lblHeadlinesHeader);
+            pnlHeadlinesSide.Controls.Add(pnlHeadlinesHeader);
             _mainSplit.Panel2.Controls.Add(pnlHeadlinesSide);
 
             this.Controls.Add(_mainSplit);
@@ -972,6 +1062,16 @@ namespace KerkenezNews.UI.Tabs
                 if (_cboSortOrder != null) _topBarToolTip.SetToolTip(_cboSortOrder, Lang.T(StringKeys.HeadOrderTip));
                 if (_btnAskMore != null) _topBarToolTip.SetToolTip(_btnAskMore, Lang.T(StringKeys.HeadTipAskMore));
                 if (_btnRegenerateSummary != null) _topBarToolTip.SetToolTip(_btnRegenerateSummary, Lang.T(StringKeys.HeadAiResummarizeTip));
+                if (_btnPrevArticle != null)
+                {
+                    _btnPrevArticle.AccessibleName = Lang.T(StringKeys.HeadNavPrev);
+                    _topBarToolTip.SetToolTip(_btnPrevArticle, Lang.T(StringKeys.HeadNavPrevTip));
+                }
+                if (_btnNextArticle != null)
+                {
+                    _btnNextArticle.AccessibleName = Lang.T(StringKeys.HeadNavNext);
+                    _topBarToolTip.SetToolTip(_btnNextArticle, Lang.T(StringKeys.HeadNavNextTip));
+                }
             }
             PopulateCategories();
             PopulateSortOrderMenu();
@@ -1342,6 +1442,7 @@ namespace KerkenezNews.UI.Tabs
             {
                 _isPopulatingList = false;
             }
+            UpdateNavigationButtonsState();
         }
 
         private void UpdateHeaderTitle()
@@ -1410,11 +1511,439 @@ namespace KerkenezNews.UI.Tabs
                         !_middleSplit.Panel2Collapsed,
                         GetRecommendationBucket(article.Id));
                 }
+
+                UpdateNavigationButtonsState();
             }
+        }
+
+        private int GetSelectedArticleIndex()
+        {
+            if (_lvArticles == null || _lvArticles.Items.Count == 0)
+            {
+                return -1;
+            }
+
+            if (_lvArticles.SelectedItems.Count > 0)
+            {
+                return _lvArticles.SelectedItems[0].Index;
+            }
+
+            if (_currentArticle != null)
+            {
+                for (int i = 0; i < _lvArticles.Items.Count; i++)
+                {
+                    if (_lvArticles.Items[i].Tag is NewsArticle a && a.Id == _currentArticle.Id)
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            return -1;
+        }
+
+        private bool SelectArticleByIndex(int index)
+        {
+            if (_lvArticles == null || index < 0 || index >= _lvArticles.Items.Count)
+            {
+                return false;
+            }
+
+            _isPopulatingList = true;
+            _lvArticles.BeginUpdate();
+            try
+            {
+                foreach (ListViewItem selected in _lvArticles.SelectedItems)
+                {
+                    selected.Selected = false;
+                }
+
+                var target = _lvArticles.Items[index];
+                target.Selected = true;
+                target.Focused = true;
+                target.EnsureVisible();
+            }
+            finally
+            {
+                _lvArticles.EndUpdate();
+                _isPopulatingList = false;
+            }
+
+            _lvArticles.DismissActiveItemToolTip();
+            OnArticleSelected(_lvArticles, EventArgs.Empty);
+            return true;
+        }
+
+        public bool SelectPreviousArticle()
+        {
+            if (_lvArticles == null || _lvArticles.Items.Count == 0)
+            {
+                return false;
+            }
+
+            int currentIdx = GetSelectedArticleIndex();
+            if (currentIdx <= 0)
+            {
+                return false;
+            }
+
+            return SelectArticleByIndex(currentIdx - 1);
+        }
+
+        public bool SelectNextArticle()
+        {
+            if (_lvArticles == null || _lvArticles.Items.Count == 0)
+            {
+                return false;
+            }
+
+            int currentIdx = GetSelectedArticleIndex();
+            int targetIdx = currentIdx < 0 ? 0 : currentIdx + 1;
+            if (targetIdx >= _lvArticles.Items.Count)
+            {
+                return false;
+            }
+
+            return SelectArticleByIndex(targetIdx);
+        }
+
+        private void UpdateNavigationButtonsState()
+        {
+            if (_btnPrevArticle == null || _btnNextArticle == null || _lvArticles == null)
+            {
+                return;
+            }
+
+            int count = _lvArticles.Items.Count;
+            if (count == 0)
+            {
+                _btnPrevArticle.Enabled = false;
+                _btnNextArticle.Enabled = false;
+                return;
+            }
+
+            int currentIdx = GetSelectedArticleIndex();
+            _btnPrevArticle.Enabled = currentIdx > 0;
+            _btnNextArticle.Enabled = currentIdx < 0 || currentIdx < count - 1;
+        }
+
+        private void InitializeSmoothScrollTimer()
+        {
+            _smoothScrollTimer = new System.Windows.Forms.Timer
+            {
+                Interval = 15
+            };
+            _smoothScrollTimer.Tick += OnSmoothScrollTick;
+        }
+
+        private void StopSmoothScroll()
+        {
+            _scrollHoldDirection = 0;
+            _pendingTapScrollPx = 0.0;
+            _scrollVelocityPxPerSec = 0.0;
+            _subPixelCarry = 0.0;
+            _summaryScrollTelemetrySentForGesture = false;
+            _smoothScrollTimer?.Stop();
+        }
+
+        private void StartOrContinueSmoothScroll(int direction, bool isAutoRepeat)
+        {
+            if (direction == 0 || this.IsDisposed || _smoothScrollTimer == null)
+            {
+                return;
+            }
+
+            if (isAutoRepeat && _scrollHoldDirection == direction && _smoothScrollTimer.Enabled)
+            {
+                return;
+            }
+
+            if (_scrollHoldDirection != 0 && _scrollHoldDirection != direction)
+            {
+                _pendingTapScrollPx = 0.0;
+                _scrollVelocityPxPerSec = 0.0;
+                _subPixelCarry = 0.0;
+            }
+
+            _scrollHoldDirection = direction;
+            _scrollHoldStartTicks = Stopwatch.GetTimestamp();
+            _summaryScrollTelemetrySentForGesture = false;
+
+            float scale = (this.DeviceDpi > 0 ? this.DeviceDpi : 96f) / 96f;
+            double tapStep = 56.0 * scale;
+            double maxPending = 260.0 * scale;
+            _pendingTapScrollPx = Math.Clamp(_pendingTapScrollPx + (direction * tapStep), -maxPending, maxPending);
+
+            if (!_smoothScrollTimer.Enabled)
+            {
+                _smoothScrollWatch.Restart();
+                _smoothScrollTimer.Start();
+                StepSmoothScroll(0.012);
+            }
+        }
+
+        private void OnSmoothScrollTick(object? sender, EventArgs e)
+        {
+            if (this.IsDisposed || !this.Visible)
+            {
+                StopSmoothScroll();
+                return;
+            }
+
+            var topForm = this.FindForm();
+            if (topForm == null || Form.ActiveForm != topForm)
+            {
+                StopSmoothScroll();
+                return;
+            }
+
+            double dt = Math.Clamp(_smoothScrollWatch.Elapsed.TotalSeconds, 0.001, 0.05);
+            _smoothScrollWatch.Restart();
+            StepSmoothScroll(dt);
+        }
+
+        private void StepSmoothScroll(double dt)
+        {
+            bool upHeld = NativeMethods.IsVirtualKeyDown(NativeMethods.VK_UP);
+            bool downHeld = NativeMethods.IsVirtualKeyDown(NativeMethods.VK_DOWN);
+
+            if (upHeld && downHeld)
+            {
+                _scrollHoldDirection = 0;
+            }
+            else if (_scrollHoldDirection > 0 && !downHeld)
+            {
+                if (upHeld)
+                {
+                    _scrollHoldDirection = -1;
+                    _scrollHoldStartTicks = Stopwatch.GetTimestamp();
+                    _pendingTapScrollPx = 0.0;
+                    _scrollVelocityPxPerSec = 0.0;
+                    _subPixelCarry = 0.0;
+                    _summaryScrollTelemetrySentForGesture = false;
+                }
+                else
+                {
+                    _scrollHoldDirection = 0;
+                }
+            }
+            else if (_scrollHoldDirection < 0 && !upHeld)
+            {
+                if (downHeld)
+                {
+                    _scrollHoldDirection = 1;
+                    _scrollHoldStartTicks = Stopwatch.GetTimestamp();
+                    _pendingTapScrollPx = 0.0;
+                    _scrollVelocityPxPerSec = 0.0;
+                    _subPixelCarry = 0.0;
+                    _summaryScrollTelemetrySentForGesture = false;
+                }
+                else
+                {
+                    _scrollHoldDirection = 0;
+                }
+            }
+
+            float scale = (this.DeviceDpi > 0 ? this.DeviceDpi : 96f) / 96f;
+
+            double tapDelta = 0.0;
+            if (Math.Abs(_pendingTapScrollPx) > 0.05)
+            {
+                double ease = 1.0 - Math.Exp(-12.0 * dt);
+                tapDelta = _pendingTapScrollPx * ease;
+                _pendingTapScrollPx -= tapDelta;
+                if (Math.Abs(_pendingTapScrollPx) < 0.25)
+                {
+                    tapDelta += _pendingTapScrollPx;
+                    _pendingTapScrollPx = 0.0;
+                }
+            }
+
+            double heldSeconds = (Stopwatch.GetTimestamp() - _scrollHoldStartTicks) / (double)Stopwatch.Frequency;
+            double maxCruiseSpeed = 460.0 * scale;
+            if (_scrollHoldDirection != 0 && heldSeconds >= 0.12)
+            {
+                double accelBlend = 1.0 - Math.Exp(-10.0 * dt);
+                _scrollVelocityPxPerSec += ((_scrollHoldDirection * maxCruiseSpeed) - _scrollVelocityPxPerSec) * accelBlend;
+            }
+            else
+            {
+                _scrollVelocityPxPerSec *= Math.Exp(-22.0 * dt);
+                if (Math.Abs(_scrollVelocityPxPerSec) < 4.0)
+                {
+                    _scrollVelocityPxPerSec = 0.0;
+                }
+            }
+
+            double cruiseDelta = _scrollVelocityPxPerSec * dt;
+            double totalDelta = tapDelta + cruiseDelta + _subPixelCarry;
+            int pixelStep = (int)Math.Truncate(totalDelta);
+            _subPixelCarry = totalDelta - pixelStep;
+
+            int actualMoved = ApplyChainedReaderPixelScroll(pixelStep);
+            if (pixelStep != 0 && actualMoved == 0)
+            {
+                _pendingTapScrollPx = 0.0;
+                _scrollVelocityPxPerSec = 0.0;
+                _subPixelCarry = 0.0;
+            }
+
+            if (_scrollHoldDirection == 0 &&
+                Math.Abs(_pendingTapScrollPx) < 0.05 &&
+                Math.Abs(_scrollVelocityPxPerSec) < 0.5)
+            {
+                StopSmoothScroll();
+            }
+        }
+
+        private bool CanScrollSummaryPane()
+        {
+            return _middleSplit != null &&
+                   !_middleSplit.Panel2Collapsed &&
+                   _txtSummary != null &&
+                   !_txtSummary.IsDisposed &&
+                   _txtSummary.Visible &&
+                   _txtSummary.IsHandleCreated &&
+                   !string.IsNullOrWhiteSpace(_txtSummary.Text);
+        }
+
+        private static int ScrollRichTextBoxByPixels(RichTextBox? rtb, int deltaY)
+        {
+            if (rtb == null || rtb.IsDisposed || !rtb.IsHandleCreated || deltaY == 0)
+            {
+                return 0;
+            }
+
+            if (!NativeMethods.TryGetVerticalScrollBounds(rtb.Handle, out bool isScrollable, out int minPos, out int maxScrollPos, out _) ||
+                !isScrollable)
+            {
+                return 0;
+            }
+
+            if (!NativeMethods.TryGetRichEditScrollPos(rtb.Handle, out var currentPos))
+            {
+                return 0;
+            }
+
+            if ((deltaY < 0 && currentPos.Y <= minPos) || (deltaY > 0 && currentPos.Y >= maxScrollPos))
+            {
+                return 0;
+            }
+
+            int targetY = Math.Clamp(currentPos.Y + deltaY, minPos, maxScrollPos);
+            NativeMethods.SetRichEditScrollPos(rtb.Handle, new NativeMethods.POINT { X = currentPos.X, Y = targetY });
+
+            if (!NativeMethods.TryGetRichEditScrollPos(rtb.Handle, out var actualPos))
+            {
+                return 0;
+            }
+
+            int moved = actualPos.Y - currentPos.Y;
+            if ((deltaY > 0 && moved <= 0) || (deltaY < 0 && moved >= 0))
+            {
+                return 0;
+            }
+
+            return moved;
+        }
+
+        private int ApplyChainedReaderPixelScroll(int pixelDelta)
+        {
+            if (pixelDelta == 0)
+            {
+                return 0;
+            }
+
+            int totalMoved = 0;
+            int remaining = pixelDelta;
+
+            if (CanScrollSummaryPane())
+            {
+                int summaryMoved = ScrollRichTextBoxByPixels(_txtSummary, remaining);
+                if (summaryMoved != 0)
+                {
+                    totalMoved += summaryMoved;
+                    remaining -= summaryMoved;
+                    if (!_summaryScrollTelemetrySentForGesture && _currentArticle != null)
+                    {
+                        _summaryScrollTelemetrySentForGesture = true;
+                        _telemetryService?.RecordSummaryInteraction(_currentArticle.Id);
+                    }
+                }
+            }
+
+            if (remaining != 0)
+            {
+                int bodyMoved = ScrollRichTextBoxByPixels(_rtbArticleBody, remaining);
+                if (bodyMoved != 0)
+                {
+                    totalMoved += bodyMoved;
+                    SampleCurrentArticleScroll();
+                }
+            }
+
+            return totalMoved;
+        }
+
+        public bool TryHandleNavigationKey(Keys keyData, Control? focusedControl, bool isAutoRepeat = false)
+        {
+            if (this.IsDisposed || !this.Visible)
+            {
+                return false;
+            }
+
+            if (keyData == (Keys.Alt | Keys.Up) || keyData == (Keys.Alt | Keys.Left))
+            {
+                SelectPreviousArticle();
+                return true;
+            }
+
+            if (keyData == (Keys.Alt | Keys.Down) || keyData == (Keys.Alt | Keys.Right))
+            {
+                SelectNextArticle();
+                return true;
+            }
+
+            if (keyData == Keys.Left || keyData == Keys.Right)
+            {
+                if (focusedControl is ComboBox ||
+                    focusedControl is ScrollBar ||
+                    (focusedControl is TextBoxBase tb && !tb.ReadOnly))
+                {
+                    return false;
+                }
+
+                if (keyData == Keys.Left)
+                {
+                    SelectPreviousArticle();
+                }
+                else
+                {
+                    SelectNextArticle();
+                }
+                return true;
+            }
+
+            if (keyData == Keys.Up || keyData == Keys.Down)
+            {
+                if (focusedControl is ComboBox ||
+                    focusedControl is ScrollBar ||
+                    (focusedControl is TextBoxBase tb && !tb.ReadOnly))
+                {
+                    return false;
+                }
+
+                int direction = keyData == Keys.Up ? -1 : 1;
+                StartOrContinueSmoothScroll(direction, isAutoRepeat);
+                return true;
+            }
+
+            return false;
         }
 
         private bool DisplayArticle(NewsArticle article)
         {
+            StopSmoothScroll();
             _lblArticleTitle.Text = article.Title;
             _topBarToolTip.SetToolTip(_lblArticleTitle, article.Title);
             if (_hScrollTitle != null)
@@ -1580,6 +2109,7 @@ namespace KerkenezNews.UI.Tabs
 
         private void ResetArticleViewer()
         {
+            StopSmoothScroll();
             _lblArticleTitle.Text = Lang.T(StringKeys.HeadNoArticleSelected);
             _topBarToolTip.SetToolTip(_lblArticleTitle, "");
             if (_hScrollTitle != null)
@@ -1596,6 +2126,7 @@ namespace KerkenezNews.UI.Tabs
             _txtSummary.Clear();
             if (_btnAskMore != null) _btnAskMore.Enabled = false;
             UpdateSummaryPaneVisibility(null);
+            UpdateNavigationButtonsState();
         }
 
         public async Task SyncFeedsAsync()
@@ -1899,7 +2430,8 @@ namespace KerkenezNews.UI.Tabs
         {
             if (!string.IsNullOrWhiteSpace(_txtSummary.Text))
             {
-                Clipboard.SetText(_txtSummary.Text);
+                string copyText = _txtSummary.Text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+                Clipboard.SetText(copyText);
                 if (_currentArticle != null)
                 {
                     _telemetryService?.RecordSummaryCopied(_currentArticle.Id);
@@ -2645,6 +3177,8 @@ namespace KerkenezNews.UI.Tabs
                 {
                     _telemetryTimer?.Stop();
                     _telemetryTimer?.Dispose();
+                    _smoothScrollTimer?.Stop();
+                    _smoothScrollTimer?.Dispose();
                 }
                 catch { }
                 CancelOperations();

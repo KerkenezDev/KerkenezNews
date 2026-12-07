@@ -16,6 +16,12 @@ namespace KerkenezNews.Services
         public const uint SIF_TRACKPOS = 0x0010;
         public const uint SIF_ALL = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_TRACKPOS;
         public const int LVM_GETHEADER = 0x101F;
+        public const int LVM_GETTOOLTIPS = 0x104E;
+        public const int TTM_POP = 0x041C;
+        public const int VK_UP = 0x26;
+        public const int VK_DOWN = 0x28;
+        public const int EM_GETSCROLLPOS = 0x04DD;
+        public const int EM_SETSCROLLPOS = 0x04DE;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct SCROLLINFO
@@ -34,6 +40,13 @@ namespace KerkenezNews.Services
         {
             public uint cbSize;
             public uint dwTime;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X;
+            public int Y;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -59,6 +72,12 @@ namespace KerkenezNews.Services
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, ref POINT lParam);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -89,6 +108,78 @@ namespace KerkenezNews.Services
             catch
             {
                 return TimeSpan.Zero;
+            }
+        }
+
+        public static bool IsVirtualKeyDown(int vKey)
+        {
+            return (GetAsyncKeyState(vKey) & 0x8000) != 0;
+        }
+
+        public static bool TryGetRichEditScrollPos(IntPtr hwnd, out POINT pos)
+        {
+            pos = default;
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                SendMessage(hwnd, EM_GETSCROLLPOS, IntPtr.Zero, ref pos);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void SetRichEditScrollPos(IntPtr hwnd, POINT pos)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                SendMessage(hwnd, EM_SETSCROLLPOS, IntPtr.Zero, ref pos);
+            }
+            catch { }
+        }
+
+        public static bool TryGetVerticalScrollBounds(IntPtr hwnd, out bool isScrollable, out int minPos, out int maxScrollPos, out int currentPos)
+        {
+            isScrollable = false;
+            minPos = 0;
+            maxScrollPos = 0;
+            currentPos = 0;
+            if (hwnd == IntPtr.Zero) return false;
+
+            try
+            {
+                var si = new SCROLLINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf<SCROLLINFO>(),
+                    fMask = SIF_ALL
+                };
+
+                if (!GetScrollInfo(hwnd, SB_VERT, ref si))
+                {
+                    return false;
+                }
+
+                minPos = si.nMin;
+                long totalRange = (long)si.nMax - si.nMin + 1;
+                if (si.nMax <= si.nMin || si.nPage == 0 || si.nPage >= totalRange)
+                {
+                    maxScrollPos = si.nMin;
+                    currentPos = si.nMin;
+                    isScrollable = false;
+                    return true;
+                }
+
+                isScrollable = true;
+                maxScrollPos = Math.Max(si.nMin, si.nMax - (int)si.nPage + 1);
+                currentPos = si.nPos;
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 

@@ -55,6 +55,10 @@ namespace KerkenezNews.Languages
         public const string HeadBtnShare = "HeadBtnShare";
         public const string HeadLoadFullStory = "HeadLoadFullStory";
         public const string HeadLoadFullStoryTip = "HeadLoadFullStoryTip";
+        public const string HeadNavPrev = "HeadNavPrev";
+        public const string HeadNavNext = "HeadNavNext";
+        public const string HeadNavPrevTip = "HeadNavPrevTip";
+        public const string HeadNavNextTip = "HeadNavNextTip";
 
         // AI Summary Card
         public const string HeadAiSummaryTitle = "HeadAiSummaryTitle";

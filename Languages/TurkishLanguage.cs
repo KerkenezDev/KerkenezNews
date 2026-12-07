@@ -60,6 +60,10 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadBtnShare] = "Paylaş";
             Strings[StringKeys.HeadLoadFullStory] = "Tam Metin";
             Strings[StringKeys.HeadLoadFullStoryTip] = "Haberin tam metnini web sayfasından çek";
+            Strings[StringKeys.HeadNavPrev] = "Önceki haber";
+            Strings[StringKeys.HeadNavNext] = "Sonraki haber";
+            Strings[StringKeys.HeadNavPrevTip] = "Önceki haber (← / Alt+↑)";
+            Strings[StringKeys.HeadNavNextTip] = "Sonraki haber (→ / Alt+↓)";
 
             // AI Summary Card
             Strings[StringKeys.HeadAiSummaryTitle] = "Yapay Zekâ Özeti";
@@ -79,7 +83,7 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadSummarizeAllDone] = "{0} haberin özetlenmesi tamamlandı.";
             Strings[StringKeys.HeadSummarizeAllNone] = "Bu akıştaki tüm haberler zaten özetlenmiş durumda.";
             Strings[StringKeys.HeadCategoryFilterTip] = "Haberleri RSS kaynak kategorisine göre filtrele";
-            Strings[StringKeys.HeadOrderTip] = "Haber sıralama düzenini seçin (otomatik hatırlanır)";
+            Strings[StringKeys.HeadOrderTip] = "Haber sıralama düzenini seçin";
             Strings[StringKeys.HeadOrderRecommended] = "Sırala: Önerilen";
             Strings[StringKeys.HeadOrderDateDesc] = "Sırala: En Yeni";
             Strings[StringKeys.HeadOrderDateAsc] = "Sırala: En Eski";

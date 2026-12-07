@@ -60,6 +60,10 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadBtnShare] = "Share";
             Strings[StringKeys.HeadLoadFullStory] = "Full Story";
             Strings[StringKeys.HeadLoadFullStoryTip] = "Extract complete article text from the publisher web page";
+            Strings[StringKeys.HeadNavPrev] = "Previous article";
+            Strings[StringKeys.HeadNavNext] = "Next article";
+            Strings[StringKeys.HeadNavPrevTip] = "Previous article (← / Alt+↑)";
+            Strings[StringKeys.HeadNavNextTip] = "Next article (→ / Alt+↓)";
 
             // AI Summary Card
             Strings[StringKeys.HeadAiSummaryTitle] = "AI Summary";
@@ -79,7 +83,7 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.HeadSummarizeAllDone] = "Finished summarizing {0} article(s).";
             Strings[StringKeys.HeadSummarizeAllNone] = "All articles in this feed are already summarized.";
             Strings[StringKeys.HeadCategoryFilterTip] = "Filter headlines by RSS feed category";
-            Strings[StringKeys.HeadOrderTip] = "Choose headline ordering (remembered automatically)";
+            Strings[StringKeys.HeadOrderTip] = "Choose headline ordering";
             Strings[StringKeys.HeadOrderRecommended] = "Order: Recommended";
             Strings[StringKeys.HeadOrderDateDesc] = "Order: Latest First";
             Strings[StringKeys.HeadOrderDateAsc] = "Order: Oldest First";
