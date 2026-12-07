@@ -11,21 +11,29 @@
 
 <p align="center">
   <a href="#features">Features</a> •
+  <a href="#local-recommendations--encrypted-telemetry">Recommendations &amp; Telemetry</a> •
   <a href="#architecture--ai-backends">AI Backends</a> •
   <a href="#getting-started">Getting Started</a> •
   <a href="#building-from-source">Building from Source</a> •
-  <a href="#privacy--license">Privacy & License</a>
+  <a href="#privacy--data-storage">Privacy &amp; Data Storage</a>
 </p>
 
 ---
 
 ## ✨ Features
 
-- **Local-First & Offline Capable**: Your feeds, articles, and summaries are stored locally on your device in lightweight JSON storage. Zero telemetry, zero tracking.
-- **Executive AI Summaries**: Automatically generates concise, bulleted briefings highlighting critical facts, numbers, and impact from long news articles.
-  - Cached summaries: Summaries are persisted so compute is never wasted re-processing articles.
-  - Battery Saver: Automatically pauses local LLM inference when running on laptop battery.
-  - Configurable startup: Option to preload models into VRAM on app launch, or unload instantly after summarization.
+- **Local-First & Offline Capable**: Your feeds, articles, summaries, and optional local reading signals are stored strictly on your device under `%AppData%\Kerkenez\news\`. Zero remote telemetry, zero cloud analytics, and zero third-party trackers.
+- **Personalized "Recommended" Ranking (On-Device)**:
+  - Lightweight local recommendation engine ranks news based on your reading habits without any data ever leaving your PC.
+  - Always-visible **Order** dropdown (`Recommended`, `Latest First`, `Oldest First`, `Headline A–Z / Z–A`, `Source A–Z / Z–A`) synced two-way with clickable table column headers and remembered in `config.json`.
+  - Balances your top relevant stories with fresh breaking news, discovery fillers, source/duplicate diversity guards, and gentle cold-start exploration.
+- **Executive AI Summaries & Article Q&A**:
+  - Automatically generates concise, bulleted briefings highlighting critical facts, numbers, and impact from long news articles.
+  - **Ask More (Article Q&A)**: Interactive follow-up Q&A and multi-turn chat grounded strictly in the article text and links, with streaming responses and rich Markdown rendering.
+  - **Batch Summarization**: Optionally batch multiple articles per LLM request (`BatchSummarizeSize`) to respect cloud API RPM limits.
+  - **Cached Summaries**: Summaries are persisted so compute is never wasted re-processing articles.
+  - **Battery Saver**: Automatically pauses local LLM inference (`llama.cpp` / `Ollama`) when running on laptop battery.
+  - **Configurable Startup**: Option to preload models into VRAM on app launch, or unload instantly after summarization.
 - **Feed & Content Management**:
   - Supports standard RSS and Atom feeds.
   - **Single-Click Status Toggle**: Click the status indicator to instantly pause or resume any feed.
@@ -33,13 +41,44 @@
   - **Automatic Retention**: Keep disk usage lean with automatic cleanup after *X* days (3, 7, 14, 30+ days), while keeping bookmarked articles safe forever.
   - Paused feeds are automatically excluded from network sync and hidden from active headlines.
 - **Modern, Ergonomic Interface**:
-  - **Sortable Columns**: Clickable table headers (Headline, Source, Date) with 3-state sorting (Ascending, Descending, Default).
+  - **Persistent Order & Sortable Columns**: Top-bar **Order** selector and clickable table headers (Headline, Source, Date) stay synced and remember your chosen sort order across restarts.
   - **Full-Width Reading Pane**: Smooth horizontal scrollbar for long headlines without clipping or vertical bar clutter.
   - **Persistent Layout**: Remembers column widths, right-hand reading pane width, and AI summary height between sessions.
   - **UI Scaling Presets**: Quick-click sizing presets for window proportions, pane widths, and summary heights.
   - **Bookmarks ("Saved")**: Pin critical news stories for permanent offline reference.
 - **Bilingual Localization**: Built-in support for **English** and **Turkish** with instant switching.
 - **Zero Third-Party Bloat**: Built directly on native .NET 10 Windows Forms with no heavy third-party framework overhead.
+
+---
+
+## 🧠 Local Recommendations & Encrypted Telemetry
+
+Kerkenez News includes an optional, 100% on-device personalization system designed for privacy, speed, and control:
+
+### On-Device Ranking Algorithm
+- **Lightweight & Instant**: Runs purely locally in milliseconds with zero external ML dependencies or cloud calls.
+- **Empirical Bayes + Recency Decay**: Learns topic and source affinities across feeds, feed categories, headline keywords/bigrams, and authors, applying exponential recency decay so your profile adapts naturally as your interests shift.
+- **Interest, Freshness & Exploration Blend**: Keeps your most relevant stories near the top while mixing in fresh breaking items and balanced discovery fillers—and performs gentle cold-start exploration when little history exists yet.
+- **Diversity & Anti-Repetition Guards**: Prevents a single feed or near-duplicate headline cluster from flooding top slots, and can keep unread stories prioritized above already-read articles.
+- **Sticky Sort Preference**: Your last chosen `Order` (e.g., `Recommended`, `Latest First`, `Headline A–Z`) is always saved to `config.json` and restored on launch.
+
+### High-Signal Local Telemetry (What Is Captured)
+Only meaningful reading signals are kept—raw sub-500ms clicks and noise are automatically discarded:
+- **Length-Normalized Active Dwell**: Tracks focused, idle-gated reading time (pauses when unfocused or after 45s of Windows inactivity) normalized against expected reading time from both the article body word count and (when visible) the AI summary word count.
+- **Low-Weight Scroll Depth & Completion**: Intentionally weighted lightly so readers who mainly rely on AI summaries are never penalized.
+- **Explicit & AI Interactions**: **Ask More** follow-up questions/chat turns/answer copies/link clicks, bookmarks, browser opens, external link clicks, summary copies, and feed subscribe/pause/resume/remove actions.
+- **Implicit Negative Signals**: Quick bounces (with adjusted thresholds for short blurbs) and repeated viewport impression skips.
+
+### Envelope Encryption (Zero Cloud Upload)
+- **DPAPI-Protected Master Key**: A random **256-bit AES-GCM** key is generated once and stored encrypted via **Windows DPAPI (`CurrentUser` scope)** in `%AppData%\Kerkenez\news\telemetry.key`.
+- **Authenticated Encrypted Batches**: Batched interaction records are encrypted with **AES-256-GCM** (per-batch random 96-bit nonce and authenticated headers) inside monthly `.knt` files under `%AppData%\Kerkenez\news\telemetry\`.
+- **Strictly Local**: Telemetry data never leaves your computer.
+
+### Full User Control (`Settings → Recommendations & Local Telemetry`)
+- Independently toggle **personalized Recommended ordering** and **local telemetry collection** on or off.
+- Pick your feed balance mode: **Focused**, **Balanced**, or **Exploratory**.
+- Toggle **Keep unread news above already-read articles** and **Limit repeated sources and near-duplicate headlines back-to-back**.
+- Set telemetry retention (**7–3650 days**, default **365 days**), inspect your live learning stage (`Cold Start` / `Learning` / `Personalized`) and encrypted store statistics, or wipe all telemetry and learned preferences in one click with **Clear Telemetry & Reset Learning**.
 
 ---
 
@@ -70,7 +109,7 @@ Kerkenez News adapts to your hardware and privacy preferences:
 1. Download the latest release from the [Releases](https://github.com/KerkenezDev/KerkenezNews/releases) page.
 2. Extract or run `KerkenezNews.exe`.
 3. Open **Feeds** to import an OPML file or add your favorite RSS sources.
-4. (Optional) Open **Settings** to select your AI backend, configure model paths, or adjust UI scaling.
+4. (Optional) Open **Settings** to select your AI backend, tune recommendation & local telemetry preferences, or adjust UI scaling.
 
 ---
 
@@ -105,12 +144,18 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ## 🔒 Privacy & Data Storage
 
-All user configurations, feed lists, articles, and AI summaries are stored strictly on the local machine under:
-`%AppData%\Kerkenez\news\`
+All user configurations, feed lists, articles, AI summaries, and optional local telemetry are stored strictly on your machine under `%AppData%\Kerkenez\news\`:
 
-- No data is ever sent to KerkenezDev servers.
-- No analytics, telemetry, or third-party trackers are included.
-- When local AI (llama.cpp or Ollama) is used, article content never leaves your computer.
+- `config.json` — application preferences, UI layout, and chosen headline sort order.
+- Feeds, cached articles, and AI summaries — local JSON storage.
+- `telemetry.key` & `telemetry/*.knt` — optional DPAPI-protected 256-bit AES-GCM key and encrypted monthly reading-signal batches.
+
+**Privacy guarantees:**
+
+- **No remote telemetry or tracking**: No usage data, analytics, or crash reports are ever sent to KerkenezDev servers, and no third-party trackers are included.
+- **Local-only encrypted telemetry**: Reading signals never leave your PC, are encrypted with AES-256-GCM + Windows DPAPI (`CurrentUser`), and can be disabled or permanently wiped anytime in **Settings**.
+- **Local vs. Cloud AI**: When local AI (`llama.cpp` or `Ollama`) is used, article content never leaves your computer. If Cloud LLM is configured, only the article text needed for summarization or **Ask More** Q&A is sent to your chosen endpoint, and API keys are stored DPAPI-encrypted locally.
+- **Clean Uninstall**: Uninstalling removes shortcuts, Windows Add/Remove Programs registration, and `%AppData%\Kerkenez\news\` without affecting other Kerkenez applications.
 
 ---
 
