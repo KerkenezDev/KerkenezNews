@@ -18,6 +18,7 @@ namespace KerkenezNews.UI.Controls
     public class MarkdownRichTextBox : RichTextBox
     {
         private const int WM_SETREDRAW = 0x000B;
+        private const int WM_PAINT = 0x000F;
         private const int WM_MOUSEWHEEL = 0x020A;
 
         private readonly List<(int Start, int Length, string Url)> _linkSpans = new List<(int Start, int Length, string Url)>();
@@ -26,6 +27,7 @@ namespace KerkenezNews.UI.Controls
         private DateTime _lastLinkOpenedUtc = DateTime.MinValue;
         private int _measuredContentHeight;
         private bool _heightSyncQueued;
+        private string _placeholderText = string.Empty;
 
         public event Action<MarkdownRichTextBox, string>? LinkHoverRequested;
         public event Action<MarkdownRichTextBox>? LinkHoverCleared;
@@ -40,6 +42,27 @@ namespace KerkenezNews.UI.Controls
         public bool AutoSizeHeight { get; set; }
 
         public int MeasuredContentHeight => _measuredContentHeight;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string RawMarkdown { get; private set; } = string.Empty;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string PlaceholderText
+        {
+            get => _placeholderText;
+            set
+            {
+                string normalized = value ?? string.Empty;
+                if (!string.Equals(_placeholderText, normalized, StringComparison.Ordinal))
+                {
+                    _placeholderText = normalized;
+                    if (IsHandleCreated && string.IsNullOrEmpty(this.Text))
+                    {
+                        this.Invalidate();
+                    }
+                }
+            }
+        }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public IReadOnlyList<(int Start, int Length, string Url)> LinkSpans => _linkSpans;
@@ -66,11 +89,34 @@ namespace KerkenezNews.UI.Controls
             this.MouseClick += OnInternalMouseClick;
         }
 
+        public void ClearMarkdown()
+        {
+            if (this.IsDisposed) return;
+
+            RawMarkdown = string.Empty;
+            _linkSpans.Clear();
+            ClearHover();
+            _measuredContentHeight = 0;
+            this.Rtf = string.Empty;
+            this.Text = string.Empty;
+            if (this.IsHandleCreated)
+            {
+                this.Invalidate();
+            }
+        }
+
         public void SetMarkdown(string? markdown, IEnumerable<ArticleLink>? knownLinks, bool scrollToEnd = false)
         {
             if (this.IsDisposed) return;
 
-            var rendered = MarkdownRtfRenderer.ConvertToRtf(markdown ?? string.Empty, knownLinks);
+            if (string.IsNullOrWhiteSpace(markdown))
+            {
+                ClearMarkdown();
+                return;
+            }
+
+            RawMarkdown = markdown;
+            var rendered = MarkdownRtfRenderer.ConvertToRtf(markdown, knownLinks);
             bool suppressRedraw = this.IsHandleCreated && this.Visible;
             if (suppressRedraw)
             {
@@ -124,11 +170,18 @@ namespace KerkenezNews.UI.Controls
         {
             if (this.IsDisposed) return;
 
+            if (string.IsNullOrEmpty(text))
+            {
+                ClearMarkdown();
+                return;
+            }
+
+            RawMarkdown = string.Empty;
             _linkSpans.Clear();
             ClearHover();
             _measuredContentHeight = 0;
             this.Rtf = string.Empty;
-            this.Text = text ?? string.Empty;
+            this.Text = text;
             this.SelectAll();
             this.SelectionColor = color;
             this.SelectionFont = font;
@@ -180,6 +233,24 @@ namespace KerkenezNews.UI.Controls
             }
         }
 
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            if (IsHandleCreated && string.IsNullOrEmpty(this.Text))
+            {
+                this.Invalidate();
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (IsHandleCreated && string.IsNullOrEmpty(this.Text))
+            {
+                this.Invalidate();
+            }
+        }
+
         protected override void WndProc(ref Message m)
         {
             if (ForwardWheelToParent && m.Msg == WM_MOUSEWHEEL && this.Parent != null && this.Parent.IsHandleCreated)
@@ -188,6 +259,30 @@ namespace KerkenezNews.UI.Controls
                 return;
             }
             base.WndProc(ref m);
+
+            if (m.Msg == WM_PAINT &&
+                string.IsNullOrEmpty(this.Text) &&
+                !string.IsNullOrEmpty(_placeholderText) &&
+                this.IsHandleCreated)
+            {
+                try
+                {
+                    using var g = Graphics.FromHwnd(this.Handle);
+                    var bounds = new Rectangle(
+                        2,
+                        1,
+                        Math.Max(1, this.ClientSize.Width - 4),
+                        Math.Max(1, this.ClientSize.Height - 2));
+                    TextRenderer.DrawText(
+                        g,
+                        _placeholderText,
+                        this.Font,
+                        bounds,
+                        Color.FromArgb(115, 125, 135),
+                        TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix);
+                }
+                catch { }
+            }
         }
 
         private void PopulateLinkSpans(List<RenderedLinkSpan> renderedLinks)

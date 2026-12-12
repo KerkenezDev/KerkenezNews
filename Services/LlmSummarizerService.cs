@@ -69,11 +69,11 @@ namespace KerkenezNews.Services
             string systemPrompt = settings.SystemPrompt;
 
             const string promptInstructions =
-                "Summarize the article above in 2-3 concise bullet points highlighting key facts, figures, and developments, followed by 1 sentence explaining the strategic impact or broader context.\r\n" +
+                "Summarize the article above in 2-3 concise Markdown bullet points highlighting key facts, figures, and developments (use **bold** for key figures or terms where helpful), followed by 1 sentence explaining the strategic impact or broader context.\r\n" +
                 "Do NOT prepend 'Summary:' or write any headers, greetings, or scratchpad commentary. Start immediately with the first bullet point:\r\n" +
-                "• <Takeaway 1>\r\n" +
-                "• <Takeaway 2>\r\n\r\n" +
-                "Impact: <Strategic context>";
+                "- <Takeaway 1>\r\n" +
+                "- <Takeaway 2>\r\n\r\n" +
+                "**Impact:** <Strategic context>";
 
             var userContent = $"Headline: {article.Title}\r\n" +
                               $"Source: {article.FeedName}\r\n" +
@@ -248,11 +248,11 @@ namespace KerkenezNews.Services
                 sbUser.AppendLine($"Article Content:\r\n{cleanBody}\r\n");
             }
 
-            sbUser.AppendLine("Format your output strictly as follows for each article:\r\n" +
+            sbUser.AppendLine("Format your output strictly as follows for each article (using clean Markdown):\r\n" +
                               "=== ARTICLE 1 ===\r\n" +
-                              "• <Takeaway 1>\r\n" +
-                              "• <Takeaway 2>\r\n\r\n" +
-                              "Impact: <Strategic context>\r\n\r\n" +
+                              "- <Takeaway 1>\r\n" +
+                              "- <Takeaway 2>\r\n\r\n" +
+                              "**Impact:** <Strategic context>\r\n\r\n" +
                               "=== ARTICLE 2 ===\r\n" +
                               "...");
 
@@ -440,8 +440,8 @@ namespace KerkenezNews.Services
             // 4. Ensure clean line breaks between squashed bullets: e.g. "site.• The incident" -> "site.\r\n• The incident"
             text = Regex.Replace(text, @"(?<=[^\r\n])\s*•\s*", "\r\n• ");
 
-            // 5. Ensure clean line breaks before "Impact:": e.g. "misalignments.Impact: This" -> "misalignments.\r\n\r\nImpact: This"
-            text = Regex.Replace(text, @"(?<=[^\r\n])\s*(Impact:\s*)", "\r\n\r\n$1", RegexOptions.IgnoreCase);
+            // 5. Ensure clean line breaks before "Impact:" or "**Impact:**": e.g. "misalignments.**Impact:** This" -> "misalignments.\r\n\r\n**Impact:** This"
+            text = Regex.Replace(text, @"(?<=[^\r\n*])\s*((?:\*{1,2})?Impact\s*:(?:\*{1,2})?\s*)", "\r\n\r\n$1", RegexOptions.IgnoreCase);
 
             // 6. Remove any leftover trailing or duplicate empty lines
             text = Regex.Replace(text, @"\r?\n{3,}", "\r\n\r\n");
@@ -629,6 +629,12 @@ namespace KerkenezNews.Services
 
             if (!string.IsNullOrWhiteSpace(article.ContentClean))
             {
+                var mdLinkMatches = Regex.Matches(article.ContentClean, @"\[([^\]]+)\]\((https?://[^\s)]+|mailto:[^\s)]+)\)", RegexOptions.IgnoreCase);
+                foreach (Match m in mdLinkMatches)
+                {
+                    TryAddLink(m.Groups[1].Value, m.Groups[2].Value);
+                }
+
                 var urlMatches = Regex.Matches(article.ContentClean, @"https?://[^\s<>""'{}|\^\[\]`]+", RegexOptions.IgnoreCase);
                 foreach (Match m in urlMatches)
                 {

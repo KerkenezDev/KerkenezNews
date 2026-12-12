@@ -71,7 +71,9 @@ namespace KerkenezNews.Services
         }
 
         private static readonly Regex HeaderRegex = new Regex(@"^(#{1,6})\s+(.*?)\s*#*\s*$", RegexOptions.Compiled);
-        private static readonly Regex UnorderedListRegex = new Regex(@"^(\s*)([-*+])\s+(.*)$", RegexOptions.Compiled);
+        private static readonly Regex SetextH1UnderlineRegex = new Regex(@"^=+\s*$", RegexOptions.Compiled);
+        private static readonly Regex SetextH2UnderlineRegex = new Regex(@"^-+\s*$", RegexOptions.Compiled);
+        private static readonly Regex UnorderedListRegex = new Regex(@"^(\s*)([-*+•])\s+(.*)$", RegexOptions.Compiled);
         private static readonly Regex OrderedListRegex = new Regex(@"^(\s*)(\d+)[.)]\s+(.*)$", RegexOptions.Compiled);
         private static readonly Regex HorizontalRuleRegex = new Regex(@"^\s*([-*_])(?:\s*\1){2,}\s*$", RegexOptions.Compiled);
         private static readonly Regex FenceStartRegex = new Regex(@"^\s*(```|~~~)(.*)$", RegexOptions.Compiled);
@@ -269,7 +271,28 @@ namespace KerkenezNews.Services
                     continue;
                 }
 
-                // 9. Standard paragraph line
+                // 9. Setext Headings (line followed by === or ---)
+                if (i + 1 < lines.Length)
+                {
+                    string nextTrimmed = lines[i + 1].Trim();
+                    int setextLevel = SetextH1UnderlineRegex.IsMatch(nextTrimmed)
+                        ? 1
+                        : (SetextH2UnderlineRegex.IsMatch(nextTrimmed) ? 2 : 0);
+                    if (setextLevel > 0)
+                    {
+                        int fs = setextLevel == 1 ? 28 : 24;
+                        int sb = lastWasBlank ? 60 : 140;
+                        ctx.Rtf.Append($@"\pard\sb{sb}\sa80\f0\fs{fs}\cf7\b ");
+                        EmitInline(trimmed, new InlineStyle { Bold = true, ColorIndex = 7 }, ctx);
+                        ctx.Rtf.Append(@"\b0\cf2\fs20");
+                        ctx.AppendNewlinePar();
+                        lastWasBlank = false;
+                        i += 2;
+                        continue;
+                    }
+                }
+
+                // 10. Standard paragraph line
                 ctx.Rtf.Append(@"\pard\sa90\sl260\slmult1\f0\fs20\cf2 ");
                 EmitInline(line, new InlineStyle { ColorIndex = 2 }, ctx);
                 ctx.AppendNewlinePar();
@@ -448,10 +471,21 @@ namespace KerkenezNews.Services
                 // 3. Markdown image/link: ![label](url) or [label](url)
                 if ((ch == '!' && i + 1 < len && text[i + 1] == '[') || ch == '[')
                 {
-                    int bracketStart = ch == '!' ? i + 1 : i;
+                    bool isImage = ch == '!';
+                    int bracketStart = isImage ? i + 1 : i;
                     if (TryParseMarkdownLink(text, bracketStart, out string label, out string url, out int nextIndex))
                     {
-                        EmitHyperlink(label, url, style, ctx);
+                        if (isImage)
+                        {
+                            if (!string.IsNullOrWhiteSpace(label))
+                            {
+                                EmitHyperlink($"🖼 {label}", url, style, ctx);
+                            }
+                        }
+                        else
+                        {
+                            EmitHyperlink(label, url, style, ctx);
+                        }
                         i = nextIndex;
                         continue;
                     }
@@ -547,7 +581,7 @@ namespace KerkenezNews.Services
         }
 
         private static bool IsAsciiPunctuation(char c) =>
-            c is '\\' or '`' or '*' or '_' or '{' or '}' or '[' or ']' or '(' or ')' or '#' or '+' or '-' or '.' or '!' or '|' or '~';
+            c is '\\' or '`' or '*' or '_' or '{' or '}' or '[' or ']' or '(' or ')' or '#' or '+' or '-' or '.' or '!' or '|' or '~' or '<' or '>';
 
         private static bool IsWordBoundaryBlockedBefore(string text, int index, bool isUnderscore)
         {
@@ -881,8 +915,58 @@ namespace KerkenezNews.Services
             string s = label.Trim();
             s = Regex.Replace(s, @"(\*\*\*|\*\*|\*|__|~~)(.+?)\1", "$2");
             s = Regex.Replace(s, @"`([^`]+)`", "$1");
-            s = Regex.Replace(s, @"\\([\\`*_[\]()#+\-.!|~])", "$1");
+            s = Regex.Replace(s, @"\\([\\`*_[\]()#+\-.!|~<>])", "$1");
             return s.Trim();
+        }
+
+        /// <summary>
+        /// Converts Markdown into clean plain text suitable for tooltips and list cells.
+        /// </summary>
+        public static string StripMarkdownToPlainText(string? markdown)
+        {
+            if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
+
+            string text = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
+
+            // Strip fenced code block delimiters while keeping inner code
+            text = Regex.Replace(text, @"(?m)^\s*(?:```|~~~)[^\n]*\n?", "");
+
+            // Images: keep non-empty alt text, drop empty-alt images
+            text = Regex.Replace(text, @"!\[([^\]]*)\]\([^)]+\)", m => m.Groups[1].Value.Trim());
+
+            // Markdown links: keep link label
+            text = Regex.Replace(text, @"\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)", "$1");
+
+            // Angle autolinks: unwrap
+            text = Regex.Replace(text, @"<(https?://[^>\s]+|mailto:[^>\s]+)>", "$1", RegexOptions.IgnoreCase);
+
+            // ATX headings and blockquotes
+            text = Regex.Replace(text, @"(?m)^\s{0,3}#{1,6}\s+", "");
+            text = Regex.Replace(text, @"(?m)^\s{0,3}>\s?", "");
+
+            // Setext heading underlines & horizontal rules
+            text = Regex.Replace(text, @"(?m)^\s*(?:={3,}|-{3,}|\*{3,}|_{3,})\s*$", "");
+
+            // Table separator rows
+            text = Regex.Replace(text, @"(?m)^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$", "");
+
+            // Unordered list markers -> clean bullet
+            text = Regex.Replace(text, @"(?m)^(\s*)[-*+]\s+", "$1• ");
+
+            // Inline emphasis, strike, inline code
+            text = Regex.Replace(text, @"`([^`]+)`", "$1");
+            text = Regex.Replace(text, @"(\*\*\*|\*\*|~~)(.+?)\1", "$2");
+            text = Regex.Replace(text, @"\*([^\*\n]+?)\*", "$1");
+            text = Regex.Replace(text, @"(^|[^\w])(__|_)([^_\n]+?)\2([^\w]|$)", "$1$3$4");
+
+            // Unescape backslash-escaped punctuation
+            text = Regex.Replace(text, @"\\([\\`*_[\]()#+\-.!|~<>])", "$1");
+
+            // Normalize blank lines and spaces
+            text = Regex.Replace(text, @"[ \t]+\n", "\n");
+            text = Regex.Replace(text, @"\n{3,}", "\n\n");
+
+            return text.Trim().Replace("\n", Environment.NewLine);
         }
 
         public static bool TryNormalizeWebOrMailtoUrl(string? rawUrl, out string normalizedUrl)

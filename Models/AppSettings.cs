@@ -144,13 +144,13 @@ namespace KerkenezNews.Models
         public string SystemPrompt { get; set; } =
             "You are an executive news summarizer.\r\n" +
             "Instructions:\r\n" +
-            "1. Provide 2-3 concise bullet points highlighting the most critical facts, figures, and developments.\r\n" +
-            "2. On a new line, provide 1 sentence explaining the broader strategic impact or context, prefixed with 'Impact: '.\r\n" +
+            "1. Provide 2-3 concise Markdown bullet points highlighting the most critical facts, figures, and developments (use **bold** for key figures or terms where helpful).\r\n" +
+            "2. On a new line, provide 1 sentence explaining the broader strategic impact or context, prefixed with '**Impact:** '.\r\n" +
             "3. Do NOT output a 'Summary:' title, greeting, scratchpad notes, or priority rankings. Start directly with the first bullet point.\r\n\r\n" +
             "Format:\r\n" +
-            "• <Takeaway 1>\r\n" +
-            "• <Takeaway 2>\r\n\r\n" +
-            "Impact: <Strategic context>";
+            "- <Takeaway 1>\r\n" +
+            "- <Takeaway 2>\r\n\r\n" +
+            "**Impact:** <Strategic context>";
 
         // System Prompt for "Ask More" Article Q&A
         public string AskMoreSystemPrompt { get; set; } =

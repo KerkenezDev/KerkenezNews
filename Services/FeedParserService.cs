@@ -12,7 +12,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 using KerkenezNews.Models;
+using ReverseMarkdown;
 
 namespace KerkenezNews.Services
 {
@@ -115,141 +118,357 @@ namespace KerkenezNews.Services
                 string html = await response.Content.ReadAsStringAsync(ct);
                 if (string.IsNullOrWhiteSpace(html)) return string.Empty;
 
-                // Extract OpenGraph / Meta description as high-quality candidate fallback
-                string metaDescription = "";
-                var ogDescMatch = Regex.Match(html, @"<meta[^>]+property=[""']og:description[""'][^>]+content=[""']([^""']+)[""']", RegexOptions.IgnoreCase);
-                if (!ogDescMatch.Success)
-                {
-                    ogDescMatch = Regex.Match(html, @"<meta[^>]+content=[""']([^""']+)[""'][^>]+property=[""']og:description[""']", RegexOptions.IgnoreCase);
-                }
-                if (!ogDescMatch.Success)
-                {
-                    ogDescMatch = Regex.Match(html, @"<meta[^>]+name=[""']description[""'][^>]+content=[""']([^""']+)[""']", RegexOptions.IgnoreCase);
-                }
-                if (!ogDescMatch.Success)
-                {
-                    ogDescMatch = Regex.Match(html, @"<meta[^>]+content=[""']([^""']+)[""'][^>]+name=[""']description[""']", RegexOptions.IgnoreCase);
-                }
-                if (ogDescMatch.Success)
-                {
-                    metaDescription = CleanText(WebUtility.HtmlDecode(ogDescMatch.Groups[1].Value.Trim()));
-                }
-
-                // Strip non-content blocks
-                html = Regex.Replace(html, @"<script[^>]*>[\s\S]*?</script>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<style[^>]*>[\s\S]*?</style>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<noscript[^>]*>[\s\S]*?</noscript>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<svg[^>]*>[\s\S]*?</svg>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<nav[^>]*>[\s\S]*?</nav>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<header[^>]*>[\s\S]*?</header>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<footer[^>]*>[\s\S]*?</footer>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<aside[^>]*>[\s\S]*?</aside>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<form[^>]*>[\s\S]*?</form>", "", RegexOptions.IgnoreCase);
-                html = Regex.Replace(html, @"<button[^>]*>[\s\S]*?</button>", "", RegexOptions.IgnoreCase);
-
-                // Try finding main article container
-                string targetHtml = "";
-                var articleMatch = Regex.Match(html, @"<article[^>]*>([\s\S]*?)</article>", RegexOptions.IgnoreCase);
-                if (articleMatch.Success && articleMatch.Groups[1].Value.Length > 200)
-                {
-                    targetHtml = articleMatch.Groups[1].Value;
-                }
-                else
-                {
-                    var divMatch = Regex.Match(html, @"<div[^>]+(?:class|id)=[""'][^""']*(?:article[-_]?body|story[-_]?body|post[-_]?content|entry[-_]?content|main[-_]?content|article__content)[^""']*[""'][^>]*>([\s\S]*?)</div>", RegexOptions.IgnoreCase);
-                    if (divMatch.Success && divMatch.Groups[1].Value.Length > 200)
-                    {
-                        targetHtml = divMatch.Groups[1].Value;
-                    }
-                    else
-                    {
-                        var mainMatch = Regex.Match(html, @"<main[^>]*>([\s\S]*?)</main>", RegexOptions.IgnoreCase);
-                        if (mainMatch.Success && mainMatch.Groups[1].Value.Length > 200)
-                        {
-                            targetHtml = mainMatch.Groups[1].Value;
-                        }
-                        else
-                        {
-                            targetHtml = html;
-                        }
-                    }
-                }
-
-                // Extract substantive paragraphs
-                var pMatches = Regex.Matches(targetHtml, @"<p[^>]*>([\s\S]*?)</p>", RegexOptions.IgnoreCase);
-                var paragraphs = new List<string>();
-
-                void CollectParagraphs(MatchCollection matches)
-                {
-                    foreach (Match match in matches)
-                    {
-                        string pRaw = match.Groups[1].Value;
-                        string pClean = Regex.Replace(pRaw, @"<[^>]+>", " ");
-                        pClean = CleanText(pClean);
-                        pClean = Regex.Replace(pClean, @"\s+", " ").Trim();
-
-                        // Filter boilerplate and short non-article texts
-                        if (pClean.Length >= 25 &&
-                            !pClean.StartsWith("Cookie", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Sign up", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Follow us", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Image copyright", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Image caption", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Getty Images", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Copyright ", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Share this", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Advertisement", StringComparison.OrdinalIgnoreCase) &&
-                            !pClean.StartsWith("Related Topics", StringComparison.OrdinalIgnoreCase))
-                        {
-                            paragraphs.Add(pClean);
-                        }
-                    }
-                }
-
-                CollectParagraphs(pMatches);
-
-                // If container-targeted extraction yielded very few paragraphs, search whole cleaned HTML
-                if (paragraphs.Count < 2 && targetHtml != html)
-                {
-                    paragraphs.Clear();
-                    var allPMatches = Regex.Matches(html, @"<p[^>]*>([\s\S]*?)</p>", RegexOptions.IgnoreCase);
-                    CollectParagraphs(allPMatches);
-                }
-
-                if (paragraphs.Count >= 2)
-                {
-                    return string.Join("\r\n\r\n", paragraphs);
-                }
-
-                if (paragraphs.Count == 1 && paragraphs[0].Length > 100)
-                {
-                    return paragraphs[0];
-                }
-
-                if (!string.IsNullOrWhiteSpace(metaDescription) && metaDescription.Length > 40)
-                {
-                    if (paragraphs.Count == 1)
-                    {
-                        return $"{metaDescription}\r\n\r\n{paragraphs[0]}";
-                    }
-                    return $"{metaDescription}\r\n\r\n[Note: Limited text preview available. Click '🌐 Open in Browser' to view the full page.]";
-                }
-
-                // Fallback: full text strip of targetHtml
-                string fallback = StripHtmlToPlainText(targetHtml);
-                if (fallback.Length > 100)
-                {
-                    if (fallback.Length > 3500) fallback = fallback.Substring(0, 3500) + "...";
-                    return fallback;
-                }
-
-                return string.Empty;
+                return ExtractArticleMarkdownFromHtml(html, url);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[FeedParser] Error extracting full article from {url}: {ex.Message}");
                 return string.Empty;
             }
+        }
+
+        private static ReverseMarkdown.Config CreateReverseMarkdownConfig()
+        {
+            var config = new ReverseMarkdown.Config
+            {
+                GithubFlavored = true
+            };
+            config.Tags.Unknown = ReverseMarkdown.Config.UnknownTagsOption.Bypass;
+            config.Formatting.RemoveComments = true;
+            config.Formatting.CleanupSpaces = true;
+            config.Formatting.SuppressDivNewlines = true;
+            config.Formatting.ListBulletChar = '-';
+            config.Links.SmartHref = true;
+            config.Images.Base64Handling = ReverseMarkdown.Config.Base64ImageHandling.Skip;
+            config.Tables.WithoutHeaderRow = ReverseMarkdown.Config.TableWithoutHeaderRowHandlingOption.EmptyRow;
+            config.Tables.CellListHandling = ReverseMarkdown.Config.TableCellListHandlingOption.InlineText;
+            return config;
+        }
+
+        private static string ConvertHtmlWithReverseMarkdown(string html)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+            var converter = new Converter(CreateReverseMarkdownConfig());
+            return converter.Convert(html) ?? string.Empty;
+        }
+
+        public static string ExtractArticleMarkdownFromHtml(string html, string? baseUrl = null)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+
+            Uri? baseUri = null;
+            if (!string.IsNullOrWhiteSpace(baseUrl))
+            {
+                Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out baseUri);
+            }
+
+            try
+            {
+                var parser = new HtmlParser();
+                var doc = parser.ParseDocument(html);
+
+                // Extract OpenGraph / Meta description before DOM mutation
+                string metaDescription = string.Empty;
+                var metaEl = doc.QuerySelector("meta[property='og:description']")
+                          ?? doc.QuerySelector("meta[name='description']");
+                string? rawMeta = metaEl?.GetAttribute("content");
+                if (!string.IsNullOrWhiteSpace(rawMeta))
+                {
+                    metaDescription = CleanText(rawMeta);
+                }
+
+                // Remove global non-content elements
+                const string nonContentSelector =
+                    "script, style, noscript, svg, nav, footer, aside, form, button, input, select, textarea, " +
+                    "iframe, video, audio, canvas, picture, source, template, dialog, [hidden], [aria-hidden='true'], " +
+                    "[role='navigation'], [role='banner'], [role='contentinfo'], [role='complementary'], [role='search']";
+
+                foreach (var el in doc.QuerySelectorAll(nonContentSelector).ToList())
+                {
+                    el.Remove();
+                }
+
+                foreach (var header in doc.QuerySelectorAll("header").ToList())
+                {
+                    if (header.Closest("article") == null)
+                    {
+                        header.Remove();
+                    }
+                }
+
+                IElement? container = SelectBestArticleContainer(doc);
+                if (container == null)
+                {
+                    return !string.IsNullOrWhiteSpace(metaDescription) && metaDescription.Length > 40
+                        ? $"{metaDescription}\r\n\r\n[Note: Limited text preview available. Click '🌐 Open in Browser' to view the full page.]"
+                        : string.Empty;
+                }
+
+                CleanContainerDom(container, baseUri);
+                string markdown = PostProcessMarkdown(ConvertHtmlWithReverseMarkdown(container.InnerHtml));
+                string plain = MarkdownRtfRenderer.StripMarkdownToPlainText(markdown);
+
+                if (plain.Length < 120 && doc.Body != null && container != doc.Body)
+                {
+                    CleanContainerDom(doc.Body, baseUri);
+                    string bodyHtml = doc.Body.InnerHtml;
+                    string bodyMarkdown = bodyHtml.Length <= 50000
+                        ? PostProcessMarkdown(ConvertHtmlWithReverseMarkdown(bodyHtml))
+                        : TruncateWithEllipsis(StripHtmlToPlainText(bodyHtml), 3500);
+
+                    if (MarkdownRtfRenderer.StripMarkdownToPlainText(bodyMarkdown).Length > plain.Length)
+                    {
+                        markdown = bodyMarkdown;
+                        plain = MarkdownRtfRenderer.StripMarkdownToPlainText(markdown);
+                    }
+                }
+
+                if (plain.Length >= 100)
+                {
+                    return markdown;
+                }
+
+                if (!string.IsNullOrWhiteSpace(metaDescription) && metaDescription.Length > 40)
+                {
+                    if (plain.Length >= 25)
+                    {
+                        return $"{metaDescription}\r\n\r\n{markdown}";
+                    }
+                    return $"{metaDescription}\r\n\r\n[Note: Limited text preview available. Click '🌐 Open in Browser' to view the full page.]";
+                }
+
+                if (plain.Length >= 25)
+                {
+                    return markdown;
+                }
+
+                string fallback = StripHtmlToPlainText(container.InnerHtml);
+                if (fallback.Length > 100)
+                {
+                    return TruncateWithEllipsis(fallback, 3500);
+                }
+
+                return string.Empty;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[FeedParser] Markdown extraction error: {ex.Message}");
+                string fallback = StripHtmlToPlainText(html);
+                return fallback.Length > 100 ? TruncateWithEllipsis(fallback, 3500) : string.Empty;
+            }
+        }
+
+        public static string ConvertHtmlFragmentToMarkdown(string html, string? baseUrl = null)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+
+            // Plain text fast path when there is no HTML markup or entities
+            if (!html.Contains('<') && !html.Contains('&'))
+            {
+                return PostProcessMarkdown(html);
+            }
+
+            Uri? baseUri = null;
+            if (!string.IsNullOrWhiteSpace(baseUrl))
+            {
+                Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out baseUri);
+            }
+
+            try
+            {
+                var parser = new HtmlParser();
+                var doc = parser.ParseDocument($"<!DOCTYPE html><html><body>{html}</body></html>");
+                if (doc.Body == null)
+                {
+                    return StripHtmlToPlainText(html);
+                }
+
+                foreach (var el in doc.Body.QuerySelectorAll("script, style, noscript, svg, iframe, video, audio, canvas, picture, source, form, button").ToList())
+                {
+                    el.Remove();
+                }
+
+                CleanContainerDom(doc.Body, baseUri);
+                string markdown = PostProcessMarkdown(ConvertHtmlWithReverseMarkdown(doc.Body.InnerHtml));
+                return string.IsNullOrWhiteSpace(markdown) ? StripHtmlToPlainText(html) : markdown;
+            }
+            catch
+            {
+                return StripHtmlToPlainText(html);
+            }
+        }
+
+        private static IElement? SelectBestArticleContainer(AngleSharp.Html.Dom.IHtmlDocument doc)
+        {
+            IElement? bestArticle = PickLongestElement(doc.QuerySelectorAll("article"), 200);
+            if (bestArticle != null) return bestArticle;
+
+            const string semanticSelector =
+                "[itemprop='articleBody'], .article-body, .story-body, .post-content, .entry-content, " +
+                ".article__content, .article-content, .story-content, .main-content, " +
+                "#article-body, #story-body, #post-content, #entry-content, #main-content";
+            IElement? bestSemantic = PickLongestElement(doc.QuerySelectorAll(semanticSelector), 200);
+            if (bestSemantic != null) return bestSemantic;
+
+            IElement? bestMain = PickLongestElement(doc.QuerySelectorAll("main, [role='main']"), 200);
+            if (bestMain != null) return bestMain;
+
+            return doc.Body;
+        }
+
+        private static IElement? PickLongestElement(IEnumerable<IElement> candidates, int minLength)
+        {
+            IElement? best = null;
+            int bestLen = minLength - 1;
+
+            foreach (var el in candidates)
+            {
+                int len = Regex.Replace(el.TextContent ?? string.Empty, @"\s+", " ").Trim().Length;
+                if (len > bestLen)
+                {
+                    bestLen = len;
+                    best = el;
+                }
+            }
+
+            return best;
+        }
+
+        private static void CleanContainerDom(IElement container, Uri? baseUri)
+        {
+            foreach (var img in container.QuerySelectorAll("img, picture").ToList())
+            {
+                img.Remove();
+            }
+
+            foreach (var figcap in container.QuerySelectorAll("figcaption").ToList())
+            {
+                string cap = Regex.Replace(figcap.TextContent ?? string.Empty, @"\s+", " ").Trim();
+                if (string.IsNullOrWhiteSpace(cap) ||
+                    cap.StartsWith("Image copyright", StringComparison.OrdinalIgnoreCase) ||
+                    cap.StartsWith("Image caption", StringComparison.OrdinalIgnoreCase) ||
+                    cap.StartsWith("Getty Images", StringComparison.OrdinalIgnoreCase) ||
+                    cap.StartsWith("Photograph:", StringComparison.OrdinalIgnoreCase))
+                {
+                    figcap.Remove();
+                }
+            }
+
+            foreach (var anchor in container.QuerySelectorAll("a").ToList())
+            {
+                string text = Regex.Replace(anchor.TextContent ?? string.Empty, @"\s+", " ").Trim();
+                string rawHref = anchor.GetAttribute("href")?.Trim() ?? string.Empty;
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    anchor.Remove();
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(rawHref) ||
+                    rawHref.StartsWith("#", StringComparison.Ordinal) ||
+                    rawHref.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
+                {
+                    UnwrapElement(anchor);
+                    continue;
+                }
+
+                if (baseUri != null &&
+                    !rawHref.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                    !rawHref.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                    !rawHref.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) &&
+                    !rawHref.StartsWith("www.", StringComparison.OrdinalIgnoreCase) &&
+                    Uri.TryCreate(baseUri, rawHref, out var resolved))
+                {
+                    anchor.SetAttribute("href", resolved.AbsoluteUri);
+                }
+            }
+
+            foreach (var emptyEl in container.QuerySelectorAll("figure, p").ToList())
+            {
+                if (string.IsNullOrWhiteSpace(emptyEl.TextContent) && emptyEl.QuerySelector("hr, br") == null)
+                {
+                    emptyEl.Remove();
+                }
+            }
+        }
+
+        private static void UnwrapElement(IElement element)
+        {
+            var parent = element.Parent;
+            if (parent == null)
+            {
+                element.Remove();
+                return;
+            }
+
+            while (element.FirstChild != null)
+            {
+                var child = element.FirstChild;
+                parent.InsertBefore(child, element);
+            }
+            element.Remove();
+        }
+
+        private static string PostProcessMarkdown(string markdown)
+        {
+            if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
+
+            string text = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
+
+            // Remove stray empty markdown links/images such as []() or ![](...)
+            text = Regex.Replace(text, @"!?\[\s*\]\([^)]*\)", string.Empty);
+
+            var cleanedLines = new List<string>();
+            bool inCodeBlock = false;
+            foreach (string rawLine in text.Split('\n'))
+            {
+                string trimmedEnd = rawLine.TrimEnd();
+                string trimmed = trimmedEnd.Trim();
+
+                if (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))
+                {
+                    inCodeBlock = !inCodeBlock;
+                    cleanedLines.Add(trimmedEnd);
+                    continue;
+                }
+
+                if (!inCodeBlock && IsBoilerplateLine(trimmed))
+                {
+                    continue;
+                }
+
+                cleanedLines.Add(trimmedEnd);
+            }
+
+            string joined = string.Join("\n", cleanedLines);
+            joined = Regex.Replace(joined, @"\n{3,}", "\n\n").Trim();
+            return string.IsNullOrEmpty(joined) ? string.Empty : joined.Replace("\n", "\r\n");
+        }
+
+        private static bool IsBoilerplateLine(string trimmedLine)
+        {
+            if (string.IsNullOrEmpty(trimmedLine)) return false;
+
+            string plain = MarkdownRtfRenderer.StripMarkdownToPlainText(trimmedLine);
+            if (string.IsNullOrWhiteSpace(plain) || plain.Length > 220) return false;
+
+            return plain.StartsWith("Cookie", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Sign up", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Follow us", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Image copyright", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Image caption", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Getty Images", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Copyright ", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Share this", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Advertisement", StringComparison.OrdinalIgnoreCase) ||
+                   plain.StartsWith("Related Topics", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string TruncateWithEllipsis(string text, int maxLength)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= maxLength) return text;
+            return text.Substring(0, maxLength).TrimEnd() + "...";
         }
 
         private static async Task<string> FetchYouTubeDetailsAsync(string url, CancellationToken ct)
@@ -268,12 +487,17 @@ namespace KerkenezNews.Services
                     string authorUrl = root.TryGetProperty("author_url", out var au) ? au.GetString() ?? "" : "";
 
                     var sb = new StringBuilder();
-                    sb.AppendLine("🎬 [YouTube Video]");
+                    sb.AppendLine("### 🎬 YouTube Video");
+                    sb.AppendLine();
                     if (!string.IsNullOrWhiteSpace(title))
-                        sb.AppendLine($"Title: {title}");
+                        sb.AppendLine($"**Title:** {title}");
                     if (!string.IsNullOrWhiteSpace(author))
-                        sb.AppendLine($"Channel: {author} ({authorUrl})");
-                    sb.AppendLine($"Link: {url}");
+                    {
+                        sb.AppendLine(!string.IsNullOrWhiteSpace(authorUrl)
+                            ? $"**Channel:** [{author}]({authorUrl})"
+                            : $"**Channel:** {author}");
+                    }
+                    sb.AppendLine($"**Link:** [Watch on YouTube]({url})");
                     sb.AppendLine();
                     sb.AppendLine("📺 This is a video link shared on the feed. Click the '🌐 Open in Browser' button in the toolbar above to watch it on YouTube.");
                     return sb.ToString();
@@ -284,7 +508,7 @@ namespace KerkenezNews.Services
                 System.Diagnostics.Debug.WriteLine($"[FeedParser] YouTube oEmbed error: {ex.Message}");
             }
 
-            return $"🎬 [YouTube Video]\r\nLink: {url}\r\n\r\n📺 Click '🌐 Open in Browser' in the toolbar above to watch this video on YouTube.";
+            return $"### 🎬 YouTube Video\r\n\r\n**Link:** [Watch on YouTube]({url})\r\n\r\n📺 Click '🌐 Open in Browser' in the toolbar above to watch this video on YouTube.";
         }
 
         public static List<NewsArticle> ParseXmlFeed(string xmlContent, string feedId, string feedName)
@@ -376,20 +600,20 @@ namespace KerkenezNews.Services
 
             XNamespace contentNs = "http://purl.org/rss/1.0/modules/content/";
             string contentHtml = item.Element(contentNs + "encoded")?.Value ?? item.Element("description")?.Value ?? "";
-            string contentClean = StripHtmlToPlainText(contentHtml);
+            string plainCheck = StripHtmlToPlainText(contentHtml);
+            string contentClean;
 
             // Sanitize Hacker News and aggregators that put a link titled "Comments" in the description
-            if (contentClean.Trim().Equals("Comments", StringComparison.OrdinalIgnoreCase))
+            if (plainCheck.Trim().Equals("Comments", StringComparison.OrdinalIgnoreCase))
             {
                 string commentsUrl = item.Element("comments")?.Value?.Trim() ?? "";
-                if (!string.IsNullOrWhiteSpace(commentsUrl))
-                {
-                    contentClean = $"Hacker News Discussion: {commentsUrl}";
-                }
-                else
-                {
-                    contentClean = string.Empty;
-                }
+                contentClean = !string.IsNullOrWhiteSpace(commentsUrl)
+                    ? $"Hacker News Discussion: {commentsUrl}"
+                    : string.Empty;
+            }
+            else
+            {
+                contentClean = ConvertHtmlFragmentToMarkdown(contentHtml, link);
             }
 
             return new NewsArticle
@@ -447,7 +671,7 @@ namespace KerkenezNews.Services
 
             string contentHtml = entry.Element(ns + "content")?.Value ?? entry.Element("content")?.Value ??
                                  entry.Element(ns + "summary")?.Value ?? entry.Element("summary")?.Value ?? "";
-            string contentClean = StripHtmlToPlainText(contentHtml);
+            string contentClean = ConvertHtmlFragmentToMarkdown(contentHtml, link);
 
             return new NewsArticle
             {
@@ -494,7 +718,7 @@ namespace KerkenezNews.Services
                         if (item.TryGetProperty("content_html", out var ch)) contentHtml = ch.GetString() ?? "";
                         else if (item.TryGetProperty("summary", out var sm)) contentHtml = sm.GetString() ?? "";
 
-                        string contentClean = StripHtmlToPlainText(contentHtml);
+                        string contentClean = ConvertHtmlFragmentToMarkdown(contentHtml, url);
 
                         articles.Add(new NewsArticle
                         {

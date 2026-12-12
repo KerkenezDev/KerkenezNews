@@ -198,14 +198,15 @@ namespace KerkenezNews.UI.Tabs
                 var lvi = new ListViewItem(article.Title) { Tag = article };
                 lvi.SubItems.Add(article.FeedName);
                 lvi.SubItems.Add(article.PublishedUtc.ToLocalTime().ToString("g"));
-                string brief = !string.IsNullOrWhiteSpace(article.Summary)
-                    ? (article.Summary.Length > 80 ? article.Summary.Substring(0, 80) + "..." : article.Summary)
+                string cleanSummary = MarkdownRtfRenderer.StripMarkdownToPlainText(article.Summary);
+                string brief = !string.IsNullOrWhiteSpace(cleanSummary)
+                    ? (cleanSummary.Length > 80 ? cleanSummary.Substring(0, 80) + "..." : cleanSummary)
                     : "";
                 lvi.SubItems.Add(brief);
 
-                string snippet = !string.IsNullOrWhiteSpace(article.Summary)
-                    ? article.Summary
-                    : article.ContentClean;
+                string snippet = !string.IsNullOrWhiteSpace(cleanSummary)
+                    ? cleanSummary
+                    : MarkdownRtfRenderer.StripMarkdownToPlainText(article.ContentClean);
                 if (snippet.Length > 260) snippet = snippet.Substring(0, 260) + "...";
 
                 lvi.ToolTipText = $"{article.Title}\r\n\r\n" +

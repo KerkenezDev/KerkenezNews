@@ -76,14 +76,20 @@ namespace KerkenezNews.UI.Tabs
         // News Reading Pane Controls
         private Label _lblArticleTitle = null!;
         private Label _lblArticleMeta = null!;
-        private RichTextBox _rtbArticleBody = null!;
+        private MarkdownRichTextBox _rtbArticleBody = null!;
 
         // AI Summary Card Controls
         private Panel _summaryCard = null!;
         private Label _lblSummaryTitle = null!;
         private Button _btnAskMore = null!;
-        private PlaceholderRichTextBox _txtSummary = null!;
+        private MarkdownRichTextBox _txtSummary = null!;
         private Button _btnRegenerateSummary = null!;
+
+        // Shared Link Hover Tooltip State for Markdown RichTextBoxes
+        private ToolTip _linkToolTip = null!;
+        private System.Windows.Forms.Timer _linkHoverTimer = null!;
+        private MarkdownRichTextBox? _hoverLinkRtb;
+        private string? _hoverLinkUrl;
 
         private readonly SemaphoreSlim _summaryQueueSemaphore = new SemaphoreSlim(1, 1);
         private volatile bool _isBatchSummarizing = false;
@@ -214,6 +220,17 @@ namespace KerkenezNews.UI.Tabs
                 InitialDelay = 300,
                 ReshowDelay = 150
             };
+
+            _linkToolTip = new ToolTip
+            {
+                ShowAlways = true,
+                UseAnimation = true,
+                UseFading = true,
+                AutoPopDelay = 12000
+            };
+
+            _linkHoverTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _linkHoverTimer.Tick += OnLinkHoverTimerTick;
 
             _btnRefresh = CreateToolbarButton("🔄 " + Lang.T(StringKeys.HeadRefresh), true, scale);
             _btnRefresh.Click += async (s, e) => await SyncFeedsAsync();
@@ -456,11 +473,9 @@ namespace KerkenezNews.UI.Tabs
             metaHeader.Controls.Add(_hScrollTitle);
             metaHeader.Controls.Add(_pnlTitleScroll);
 
-            _rtbArticleBody = new RichTextBox
+            _rtbArticleBody = new MarkdownRichTextBox
             {
                 Dock = DockStyle.Fill,
-                ReadOnly = true,
-                DetectUrls = true,
                 ScrollBars = RichTextBoxScrollBars.Vertical,
                 BackColor = Color.White,
                 BorderStyle = BorderStyle.None,
@@ -474,22 +489,7 @@ namespace KerkenezNews.UI.Tabs
             };
             _rtbArticleBody.MouseDown += (s, e) => StopSmoothScroll();
             _rtbArticleBody.KeyUp += (s, e) => SampleCurrentArticleScroll();
-            _rtbArticleBody.LinkClicked += (s, e) =>
-            {
-                if (!string.IsNullOrWhiteSpace(e.LinkText))
-                {
-                    try
-                    {
-                        if (_currentArticle != null)
-                        {
-                            _telemetryService?.RecordArticleBodyLinkClicked(_currentArticle.Id);
-                        }
-                        _logger.Report($"[Reader] Opening link: {e.LinkText}");
-                        Process.Start(new ProcessStartInfo(e.LinkText) { UseShellExecute = true });
-                    }
-                    catch { }
-                }
-            };
+            AttachMarkdownLinkEvents(_rtbArticleBody, isSummaryBox: false);
 
             readerPanel.Controls.Add(_rtbArticleBody);
             readerPanel.Controls.Add(metaHeader);
@@ -580,12 +580,9 @@ namespace KerkenezNews.UI.Tabs
             summaryHeader.Controls.Add(_lblSummaryTitle);
             summaryHeader.Controls.Add(rightSummaryFlow);
 
-            _txtSummary = new PlaceholderRichTextBox
+            _txtSummary = new MarkdownRichTextBox
             {
                 Dock = DockStyle.Fill,
-                ReadOnly = true,
-                WordWrap = true,
-                DetectUrls = false,
                 ScrollBars = RichTextBoxScrollBars.Vertical,
                 BackColor = Color.FromArgb(245, 250, 255),
                 BorderStyle = BorderStyle.None,
@@ -602,6 +599,7 @@ namespace KerkenezNews.UI.Tabs
                 StopSmoothScroll();
                 if (_currentArticle != null) _telemetryService?.RecordSummaryInteraction(_currentArticle.Id);
             };
+            AttachMarkdownLinkEvents(_txtSummary, isSummaryBox: true);
 
             _summaryCard.Controls.Add(_txtSummary);
             _summaryCard.Controls.Add(summaryHeader);
@@ -1195,9 +1193,10 @@ namespace KerkenezNews.UI.Tabs
                         item.Font = new Font(_lvArticles.Font, targetStyle);
                     }
 
-                    string snippet = !string.IsNullOrWhiteSpace(updatedArticle.Summary)
+                    string rawSnippet = !string.IsNullOrWhiteSpace(updatedArticle.Summary)
                         ? updatedArticle.Summary
                         : updatedArticle.ContentClean;
+                    string snippet = MarkdownRtfRenderer.StripMarkdownToPlainText(rawSnippet);
                     if (snippet.Length > 260) snippet = snippet.Substring(0, 260) + "...";
 
                     string statusStr = (updatedArticle.IsRead ? "✓ Read" : "● Unread") + (updatedArticle.IsBookmarked ? "  •  Bookmarked ⭐" : "");
@@ -1398,9 +1397,10 @@ namespace KerkenezNews.UI.Tabs
                         lvi.Group = olderGroup;
                 }
 
-                string snippet = !string.IsNullOrWhiteSpace(article.Summary)
+                string rawSnippet = !string.IsNullOrWhiteSpace(article.Summary)
                     ? article.Summary
                     : article.ContentClean;
+                string snippet = MarkdownRtfRenderer.StripMarkdownToPlainText(rawSnippet);
                 if (snippet.Length > 260) snippet = snippet.Substring(0, 260) + "...";
 
                 string statusStr = (article.IsRead ? "✓ Read" : "● Unread") + (article.IsBookmarked ? "  •  Bookmarked ⭐" : "");
@@ -1964,7 +1964,7 @@ namespace KerkenezNews.UI.Tabs
                 article.ContentClean = string.Empty;
             }
 
-            _txtSummary.Text = article.Summary;
+            RenderSummary(article);
             UpdateSummaryBoxCooldownUi();
 
             // Unconditionally auto-fetch full web content in background if article is empty, teaser, or aggregator link
@@ -1979,19 +1979,24 @@ namespace KerkenezNews.UI.Tabs
                 string fetchingMsg = Lang.T(StringKeys.HeadFetchingFullStory);
                 if (string.IsNullOrWhiteSpace(article.ContentClean))
                 {
-                    _rtbArticleBody.Text = $"⏳ {fetchingMsg}";
+                    SetArticleBodyStatusMessage($"⏳ {fetchingMsg}");
                 }
                 else
                 {
-                    _rtbArticleBody.Text = $"{article.ContentClean}\r\n\r\n⏳ {fetchingMsg}";
+                    RenderArticleBody(article, $"{article.ContentClean}\r\n\r\n⏳ {fetchingMsg}");
                 }
                 _ = FetchFullArticleInBackgroundAsync(article);
             }
             else
             {
-                _rtbArticleBody.Text = string.IsNullOrWhiteSpace(article.ContentClean)
-                    ? $"({Lang.T(StringKeys.HeadNoArticlesFound)})"
-                    : article.ContentClean;
+                if (string.IsNullOrWhiteSpace(article.ContentClean))
+                {
+                    SetArticleBodyStatusMessage($"({Lang.T(StringKeys.HeadNoArticlesFound)})");
+                }
+                else
+                {
+                    RenderArticleBody(article);
+                }
             }
 
             bool isAiDisabled = _configService.Settings.IsAiDisabled;
@@ -2007,7 +2012,7 @@ namespace KerkenezNews.UI.Tabs
                 string.IsNullOrWhiteSpace(article.Summary) &&
                 !_isRateLimitCooldownActive)
             {
-                _txtSummary.Text = Lang.T(StringKeys.HeadAiSummarizing);
+                SetSummaryStatusMessage(Lang.T(StringKeys.HeadAiSummarizing));
                 _middleSplit.Panel2Collapsed = false;
 
                 if (!needsFullWebStory)
@@ -2045,7 +2050,7 @@ namespace KerkenezNews.UI.Tabs
                         _telemetryService?.UpdateActiveArticleContentLoaded(article.Id, article.ContentClean);
                         if (_currentArticle?.Id == article.Id)
                         {
-                            _rtbArticleBody.Text = article.ContentClean;
+                            RenderArticleBody(article);
                             UpdateArticleMetaLabel(article);
                         }
                     };
@@ -2070,11 +2075,11 @@ namespace KerkenezNews.UI.Tabs
                         {
                             if (string.IsNullOrWhiteSpace(article.ContentClean))
                             {
-                                _rtbArticleBody.Text = $"{article.Title}\r\n\r\nDirect link: {article.Url}\r\n\r\n[Web page did not return readable text. Click '🌐 Open in Browser' in the toolbar above to view.]";
+                                RenderArticleBody(article, $"{article.Title}\r\n\r\nDirect link: {article.Url}\r\n\r\n[Web page did not return readable text. Click '🌐 Open in Browser' in the toolbar above to view.]");
                             }
                             else
                             {
-                                _rtbArticleBody.Text = article.ContentClean;
+                                RenderArticleBody(article);
                             }
                         }
                     };
@@ -2093,11 +2098,11 @@ namespace KerkenezNews.UI.Tabs
                     {
                         if (string.IsNullOrWhiteSpace(article.ContentClean))
                         {
-                            _rtbArticleBody.Text = $"{article.Title}\r\n\r\nDirect link: {article.Url}\r\n\r\n[Web extraction unavailable. Click '🌐 Open in Browser' to view.]";
+                            RenderArticleBody(article, $"{article.Title}\r\n\r\nDirect link: {article.Url}\r\n\r\n[Web extraction unavailable. Click '🌐 Open in Browser' to view.]");
                         }
                         else
                         {
-                            _rtbArticleBody.Text = article.ContentClean;
+                            RenderArticleBody(article);
                         }
                     }
                 };
@@ -2122,8 +2127,9 @@ namespace KerkenezNews.UI.Tabs
             _btnOpenInBrowser.Enabled = false;
             _btnBookmark.Enabled = false;
             _btnBookmark.Text = "⭐";
-            _rtbArticleBody.Clear();
-            _txtSummary.Clear();
+            _rtbArticleBody.ClearMarkdown();
+            _txtSummary.ClearMarkdown();
+            ResetLinkToolTip();
             if (_btnAskMore != null) _btnAskMore.Enabled = false;
             UpdateSummaryPaneVisibility(null);
             UpdateNavigationButtonsState();
@@ -2293,7 +2299,7 @@ namespace KerkenezNews.UI.Tabs
                     {
                         if (_currentArticle?.Id == article.Id)
                         {
-                            _txtSummary.Text = article.Summary;
+                            RenderSummary(article);
                             _telemetryService?.UpdateActiveArticleSummaryState(article.Id, article.Summary, !_middleSplit.Panel2Collapsed);
                         }
                     };
@@ -2321,7 +2327,7 @@ namespace KerkenezNews.UI.Tabs
                 {
                     if (_currentArticle?.Id == article.Id)
                     {
-                        _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds);
+                        SetSummaryStatusMessage(Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds));
                         _topBarToolTip.SetToolTip(_txtSummary, Lang.Format(StringKeys.HeadSummaryBoxRateLimitTip, rle.RetryAfterSeconds, 0, 1));
                     }
                 };
@@ -2339,7 +2345,7 @@ namespace KerkenezNews.UI.Tabs
                 {
                     if (_currentArticle?.Id == article.Id)
                     {
-                        _txtSummary.Text = $"(Summary error: {ex.Message})";
+                        SetSummaryStatusMessage($"(Summary error: {ex.Message})");
                     }
                 };
                 if (this.InvokeRequired) this.BeginInvoke(errorUi);
@@ -2365,7 +2371,7 @@ namespace KerkenezNews.UI.Tabs
                 return;
             }
 
-            _txtSummary.Text = Lang.T(StringKeys.HeadAiSummarizing);
+            SetSummaryStatusMessage(Lang.T(StringKeys.HeadAiSummarizing));
             _middleSplit.Panel2Collapsed = false;
 
             bool semaphoreAcquired = false;
@@ -2407,7 +2413,7 @@ namespace KerkenezNews.UI.Tabs
                 _logger.Report($"[AI] Single brief hit Cloud rate limit: {rle.Message}");
                 if (_currentArticle?.Id == targetArticle.Id)
                 {
-                    _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds);
+                    SetSummaryStatusMessage(Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, rle.RetryAfterSeconds));
                     _topBarToolTip.SetToolTip(_txtSummary, Lang.Format(StringKeys.HeadSummaryBoxRateLimitTip, rle.RetryAfterSeconds, 0, 1));
                 }
             }
@@ -2428,9 +2434,13 @@ namespace KerkenezNews.UI.Tabs
 
         private void OnCopySummaryClick(object? sender, EventArgs e)
         {
-            if (!string.IsNullOrWhiteSpace(_txtSummary.Text))
+            string rawSummary = !string.IsNullOrWhiteSpace(_currentArticle?.Summary)
+                ? _currentArticle.Summary
+                : (!string.IsNullOrWhiteSpace(_txtSummary.RawMarkdown) ? _txtSummary.RawMarkdown : _txtSummary.Text);
+
+            if (!string.IsNullOrWhiteSpace(rawSummary))
             {
-                string copyText = _txtSummary.Text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+                string copyText = rawSummary.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
                 Clipboard.SetText(copyText);
                 if (_currentArticle != null)
                 {
@@ -2813,7 +2823,7 @@ namespace KerkenezNews.UI.Tabs
 
                     if (string.IsNullOrWhiteSpace(_txtSummary.Text) || _txtSummary.Text.StartsWith("⏳"))
                     {
-                        _txtSummary.Text = Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, _rateLimitRemainingSeconds);
+                        SetSummaryStatusMessage(Lang.Format(StringKeys.HeadSummaryBoxRateLimitWait, _rateLimitRemainingSeconds));
                     }
                 }
                 else
@@ -2821,7 +2831,7 @@ namespace KerkenezNews.UI.Tabs
                     _topBarToolTip.SetToolTip(_txtSummary, null);
                     if (_txtSummary.Text.StartsWith("⏳"))
                     {
-                        _txtSummary.Text = string.Empty;
+                        _txtSummary.ClearMarkdown();
                     }
                 }
             }
@@ -3169,6 +3179,132 @@ namespace KerkenezNews.UI.Tabs
             ClearAllAskMoreSessions();
         }
 
+        private void RenderArticleBody(NewsArticle article, string? markdownOverride = null)
+        {
+            if (_rtbArticleBody == null || _rtbArticleBody.IsDisposed) return;
+            _rtbArticleBody.SetMarkdown(
+                markdownOverride ?? article.ContentClean,
+                LlmSummarizerService.ExtractArticleLinks(article),
+                scrollToEnd: false);
+        }
+
+        private void RenderSummary(NewsArticle article)
+        {
+            if (_txtSummary == null || _txtSummary.IsDisposed) return;
+            if (string.IsNullOrWhiteSpace(article.Summary))
+            {
+                _txtSummary.ClearMarkdown();
+                return;
+            }
+            _txtSummary.SetMarkdown(
+                article.Summary,
+                LlmSummarizerService.ExtractArticleLinks(article),
+                scrollToEnd: false);
+        }
+
+        private void SetArticleBodyStatusMessage(string statusText)
+        {
+            if (_rtbArticleBody == null || _rtbArticleBody.IsDisposed) return;
+            if (string.IsNullOrWhiteSpace(statusText))
+            {
+                _rtbArticleBody.ClearMarkdown();
+                return;
+            }
+            _rtbArticleBody.SetStyledStatusText(statusText, Color.FromArgb(95, 105, 120), _rtbArticleBody.Font);
+        }
+
+        private void SetSummaryStatusMessage(string statusText)
+        {
+            if (_txtSummary == null || _txtSummary.IsDisposed) return;
+            if (string.IsNullOrWhiteSpace(statusText))
+            {
+                _txtSummary.ClearMarkdown();
+                return;
+            }
+            _txtSummary.SetStyledStatusText(statusText, Color.FromArgb(95, 105, 120), _txtSummary.Font);
+        }
+
+        private void AttachMarkdownLinkEvents(MarkdownRichTextBox rtb, bool isSummaryBox)
+        {
+            rtb.LinkHoverRequested += (box, url) =>
+            {
+                _hoverLinkRtb = box;
+                _hoverLinkUrl = url;
+                _linkHoverTimer.Stop();
+                _linkHoverTimer.Start();
+            };
+            rtb.LinkHoverCleared += box =>
+            {
+                if (_hoverLinkRtb == box)
+                {
+                    ResetLinkToolTip();
+                }
+            };
+            rtb.LinkOpened += url =>
+            {
+                if (_currentArticle != null)
+                {
+                    if (isSummaryBox)
+                    {
+                        _telemetryService?.RecordSummaryInteraction(_currentArticle.Id);
+                    }
+                    else
+                    {
+                        _telemetryService?.RecordArticleBodyLinkClicked(_currentArticle.Id);
+                    }
+                }
+                _logger.Report($"[{(isSummaryBox ? "Summary" : "Reader")}] Opening link: {url}");
+            };
+            rtb.LinkOpenFailed += err => _logger.Report($"[!] Failed to open link: {err}");
+        }
+
+        private void OnLinkHoverTimerTick(object? sender, EventArgs e)
+        {
+            _linkHoverTimer.Stop();
+            if (this.IsDisposed || _hoverLinkRtb == null || _hoverLinkRtb.IsDisposed || string.IsNullOrWhiteSpace(_hoverLinkUrl))
+            {
+                ResetLinkToolTip();
+                return;
+            }
+
+            var clientPt = _hoverLinkRtb.PointToClient(Cursor.Position);
+            if (!_hoverLinkRtb.ClientRectangle.Contains(clientPt))
+            {
+                ResetLinkToolTip();
+                return;
+            }
+
+            var screen = Screen.FromControl(_hoverLinkRtb);
+            string formattedTip = MarkdownRtfRenderer.FormatUrlForToolTip(_hoverLinkUrl, screen.WorkingArea.Width);
+
+            int tipX = clientPt.X + 16;
+            int tipY = clientPt.Y + 22;
+
+            Point screenPt = Cursor.Position;
+            int maxTipWidth = Math.Clamp((int)(screen.WorkingArea.Width * 0.42), 320, 620);
+            if (screenPt.X + maxTipWidth > screen.WorkingArea.Right)
+            {
+                tipX = Math.Max(10, clientPt.X - maxTipWidth + 30);
+            }
+
+            _linkToolTip.Show(formattedTip, _hoverLinkRtb, tipX, tipY, 10000);
+        }
+
+        private void ResetLinkToolTip()
+        {
+            _linkHoverTimer?.Stop();
+            if (_hoverLinkRtb != null && !_hoverLinkRtb.IsDisposed)
+            {
+                try
+                {
+                    _linkToolTip?.Hide(_hoverLinkRtb);
+                }
+                catch { }
+            }
+            _hoverLinkRtb = null;
+            _hoverLinkUrl = null;
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -3179,10 +3315,13 @@ namespace KerkenezNews.UI.Tabs
                     _telemetryTimer?.Dispose();
                     _smoothScrollTimer?.Stop();
                     _smoothScrollTimer?.Dispose();
+                    _linkHoverTimer?.Stop();
+                    _linkHoverTimer?.Dispose();
                 }
                 catch { }
                 CancelOperations();
                 _topBarToolTip?.Dispose();
+                _linkToolTip?.Dispose();
                 if (_summaryQueueSemaphore.CurrentCount > 0)
                 {
                     try { _summaryQueueSemaphore.Dispose(); } catch { }
