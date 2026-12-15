@@ -14,6 +14,31 @@ namespace KerkenezNews.Models
         public const string ImpressionSkip = "impression_skip";
         public const string ExplicitFeedback = "explicit_feedback";
         public const string AskMoreFollowup = "ask_more_followup";
+        public const string AgentFeedback = "agent_feedback";
+    }
+
+    public static class TelemetryAgentSignals
+    {
+        public const string Opened = "opened";
+        public const string SummaryRead = "summary_read";
+        public const string Followup = "followup";
+        public const string Dismissed = "dismissed";
+        public const string Skipped = "skipped";
+
+        public static string? Normalize(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            return raw.Trim().ToLowerInvariant().Replace("-", "_") switch
+            {
+                "opened" => Opened,
+                "summary_read" => SummaryRead,
+                "summaryread" => SummaryRead,
+                "followup" => Followup,
+                "dismissed" => Dismissed,
+                "skipped" => Skipped,
+                _ => null
+            };
+        }
     }
 
     public static class TelemetrySignalOutcomes

@@ -33,6 +33,7 @@ namespace KerkenezNews.UI
         private SavedArticlesView _savedView = null!;
         private SettingsView _settingsView = null!;
         private LogsView _logsView = null!;
+        private System.Windows.Forms.Timer? _externalDbSyncTimer;
 
         private bool _isFirstLaunch;
 
@@ -83,6 +84,17 @@ namespace KerkenezNews.UI
                 // Initial auto-sync on launch
                 await _headlinesView.SyncFeedsAsync();
             };
+
+            this.Activated += (s, e) => _storageService.RefreshIfExternallyModified();
+            _externalDbSyncTimer = new System.Windows.Forms.Timer { Interval = 4000 };
+            _externalDbSyncTimer.Tick += (s, e) =>
+            {
+                if (!this.IsDisposed && this.Visible)
+                {
+                    _storageService.RefreshIfExternallyModified();
+                }
+            };
+            _externalDbSyncTimer.Start();
 
             LanguageManager.Instance.LanguageChanged += (s, e) => ApplyLocalization();
             ApplyLocalization();
@@ -409,10 +421,14 @@ namespace KerkenezNews.UI
         {
             if (disposing)
             {
+                _externalDbSyncTimer?.Stop();
+                _externalDbSyncTimer?.Dispose();
+                _externalDbSyncTimer = null;
                 _headlinesView?.FinalizeTelemetrySession();
                 _headlinesView?.CancelOperations();
                 _recommendationService?.Dispose();
                 _telemetryService?.Dispose();
+                _storageService?.Dispose();
                 _llamaManager?.Dispose();
                 ConfigService.CleanTempFolder();
             }

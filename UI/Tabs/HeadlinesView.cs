@@ -1414,6 +1414,7 @@ namespace KerkenezNews.UI.Tabs
             }
 
             // Restore selection smoothly if current article is still displayed
+            int restoredIndex = -1;
             if (_currentArticle != null)
             {
                 bool found = false;
@@ -1422,7 +1423,7 @@ namespace KerkenezNews.UI.Tabs
                     if (item.Tag is NewsArticle a && a.Id == _currentArticle.Id)
                     {
                         item.Selected = true;
-                        item.EnsureVisible();
+                        restoredIndex = item.Index;
                         found = true;
                         break;
                     }
@@ -1437,6 +1438,10 @@ namespace KerkenezNews.UI.Tabs
             }
 
             _lvArticles.EndUpdate();
+            if (restoredIndex >= 0)
+            {
+                EnsureArticleVisibleWithBuffer(restoredIndex, 0);
+            }
             }
             finally
             {
@@ -1542,7 +1547,43 @@ namespace KerkenezNews.UI.Tabs
             return -1;
         }
 
-        private bool SelectArticleByIndex(int index)
+        private void EnsureArticleVisibleWithBuffer(int index, int direction)
+        {
+            if (_lvArticles == null || index < 0 || index >= _lvArticles.Items.Count)
+            {
+                return;
+            }
+
+            int count = _lvArticles.Items.Count;
+            if (!_lvArticles.IsHandleCreated)
+            {
+                _lvArticles.Items[index].EnsureVisible();
+                return;
+            }
+
+            int visibleRows = Math.Max(1, NativeMethods.GetListViewVisibleRowCount(_lvArticles.Handle));
+            int bottomBuffer = Math.Min(5, Math.Max(1, visibleRows / 3));
+            int topBuffer = Math.Min(3, Math.Max(1, visibleRows / 4));
+
+            int topIdx = _lvArticles.TopItem?.Index ?? 0;
+            int bottomVisibleIdx = topIdx + visibleRows - 1;
+
+            if (direction >= 0 && index > bottomVisibleIdx - bottomBuffer)
+            {
+                int lookaheadIdx = Math.Min(index + bottomBuffer, count - 1);
+                _lvArticles.Items[lookaheadIdx].EnsureVisible();
+            }
+            else if (direction < 0 && index < topIdx + topBuffer)
+            {
+                int lookaheadIdx = Math.Max(index - topBuffer, 0);
+                _lvArticles.Items[lookaheadIdx].EnsureVisible();
+            }
+
+            // Always guarantee the selected item itself remains visible even on tiny viewports.
+            _lvArticles.Items[index].EnsureVisible();
+        }
+
+        private bool SelectArticleByIndex(int index, int direction = 0)
         {
             if (_lvArticles == null || index < 0 || index >= _lvArticles.Items.Count)
             {
@@ -1561,7 +1602,6 @@ namespace KerkenezNews.UI.Tabs
                 var target = _lvArticles.Items[index];
                 target.Selected = true;
                 target.Focused = true;
-                target.EnsureVisible();
             }
             finally
             {
@@ -1569,6 +1609,7 @@ namespace KerkenezNews.UI.Tabs
                 _isPopulatingList = false;
             }
 
+            EnsureArticleVisibleWithBuffer(index, direction);
             _lvArticles.DismissActiveItemToolTip();
             OnArticleSelected(_lvArticles, EventArgs.Empty);
             return true;
@@ -1587,7 +1628,7 @@ namespace KerkenezNews.UI.Tabs
                 return false;
             }
 
-            return SelectArticleByIndex(currentIdx - 1);
+            return SelectArticleByIndex(currentIdx - 1, direction: -1);
         }
 
         public bool SelectNextArticle()
@@ -1604,7 +1645,7 @@ namespace KerkenezNews.UI.Tabs
                 return false;
             }
 
-            return SelectArticleByIndex(targetIdx);
+            return SelectArticleByIndex(targetIdx, direction: 1);
         }
 
         private void UpdateNavigationButtonsState()

@@ -2,6 +2,15 @@ using System;
 
 namespace KerkenezNews.Models
 {
+    public static class SummaryStatuses
+    {
+        public const string None = "none";
+        public const string Queued = "queued";
+        public const string Running = "running";
+        public const string Ready = "ready";
+        public const string Failed = "failed";
+    }
+
     public class NewsArticle
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -26,6 +35,12 @@ namespace KerkenezNews.Models
         /// AI generated executive summary (Key Takeaways, Strategic Impact).
         /// </summary>
         public string Summary { get; set; } = "";
+
+        public string SummaryStatus { get; set; } = SummaryStatuses.None;
+        public int SummaryPriority { get; set; } = 0;
+        public DateTime? SummaryUpdatedUtc { get; set; }
+        public string SummaryError { get; set; } = "";
+        public int? SummaryWorkerPid { get; set; }
 
         /// <summary>
         /// Urgency/Importance ranking from 1 to 3:

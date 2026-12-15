@@ -269,6 +269,21 @@ namespace KerkenezNews.Languages
         public const string SettingsTelemetryClearConfirm = "SettingsTelemetryClearConfirm";
         public const string SettingsTelemetryClearedNotice = "SettingsTelemetryClearedNotice";
 
+        // Companion CLI (knews)
+        public const string SettingsSecCli = "SettingsSecCli";
+        public const string SettingsCliHelp = "SettingsCliHelp";
+        public const string SettingsCliInstallBtn = "SettingsCliInstallBtn";
+        public const string SettingsCliUpdateBtn = "SettingsCliUpdateBtn";
+        public const string SettingsCliUninstallBtn = "SettingsCliUninstallBtn";
+        public const string SettingsCliAddPathBtn = "SettingsCliAddPathBtn";
+        public const string SettingsCliCopySkillBtn = "SettingsCliCopySkillBtn";
+        public const string SettingsCliStatusNotInstalled = "SettingsCliStatusNotInstalled";
+        public const string SettingsCliStatusInstalled = "SettingsCliStatusInstalled";
+        public const string SettingsCliStatusUpdateAvail = "SettingsCliStatusUpdateAvail";
+        public const string SettingsCliPathOn = "SettingsCliPathOn";
+        public const string SettingsCliPathOff = "SettingsCliPathOff";
+        public const string SettingsCliSkillCopied = "SettingsCliSkillCopied";
+
         // Status Strip
         public const string StatusStartingUp = "StatusStartingUp";
         public const string StatusReady = "StatusReady";

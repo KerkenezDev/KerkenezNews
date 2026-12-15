@@ -51,8 +51,8 @@ namespace KerkenezNews.Services
         {
             _configService = configService ?? throw new ArgumentNullException(nameof(configService));
             _logger = logger;
-            _crypto = new TelemetryCryptoService(keyFilePath, logger);
-            _storage = new TelemetryStorageService(_crypto, telemetryDirPath, logger);
+            _crypto = new TelemetryCryptoService(keyFilePath ?? _configService.InstanceTelemetryKeyFilePath, logger);
+            _storage = new TelemetryStorageService(_crypto, telemetryDirPath ?? _configService.InstanceTelemetryDirectoryPath, logger);
 
             try
             {
@@ -605,6 +605,45 @@ namespace KerkenezNews.Services
 
             NotifyRecordedEvents(recorded);
             if (shouldFlush) _ = FlushAsync();
+        }
+
+        public bool RecordAgentFeedback(
+            NewsArticle article,
+            string feedCategory,
+            string signal,
+            string? recommendationBucket = null)
+        {
+            if (article == null || !IsEnabled) return false;
+            string? normalized = TelemetryAgentSignals.Normalize(signal);
+            if (normalized == null) return false;
+
+            var (outcome, score) = normalized switch
+            {
+                TelemetryAgentSignals.Followup => (TelemetrySignalOutcomes.StrongPositive, 0.90),
+                TelemetryAgentSignals.SummaryRead => (TelemetrySignalOutcomes.Positive, 0.65),
+                TelemetryAgentSignals.Opened => (TelemetrySignalOutcomes.Positive, 0.45),
+                TelemetryAgentSignals.Skipped => (TelemetrySignalOutcomes.NegativeSkip, -0.25),
+                TelemetryAgentSignals.Dismissed => (TelemetrySignalOutcomes.NegativeExplicit, -0.75),
+                _ => (TelemetrySignalOutcomes.NeutralSkim, 0.0)
+            };
+
+            var ev = CreateBaseArticleEvent(article, feedCategory, TelemetryEventTypes.AgentFeedback);
+            ev.ExplicitAction = $"agent:{normalized}";
+            ev.RecommendationBucket = recommendationBucket;
+            ev.SignalOutcome = outcome;
+            ev.EngagementScore = score;
+            ev.WasUnreadOnOpen = !article.IsRead;
+
+            bool shouldFlush = false;
+            var recorded = new List<TelemetryEvent>(1);
+            lock (_stateLock)
+            {
+                EnqueueEventLocked(ev, ref shouldFlush, recorded);
+            }
+
+            NotifyRecordedEvents(recorded);
+            if (shouldFlush) _ = FlushAsync();
+            return true;
         }
 
         public async Task<int> FlushAsync(CancellationToken ct = default)

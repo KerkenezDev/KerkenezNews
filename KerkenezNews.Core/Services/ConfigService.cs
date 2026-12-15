@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using KerkenezNews.Models;
 
@@ -7,21 +8,49 @@ namespace KerkenezNews.Services
 {
     public class ConfigService
     {
+        private static string? _configuredDataDir;
+
         public static readonly string SuiteFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "Kerkenez");
 
-        public static readonly string AppDataFolder = Path.Combine(SuiteFolder, "news");
+        public static readonly string SuiteCliBinFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs",
+            "Kerkenez",
+            "bin");
+
+        public static string KnewsExePath => Path.Combine(SuiteCliBinFolder, "knews.exe");
+
+        public static string AppDataFolder
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(_configuredDataDir))
+                {
+                    return _configuredDataDir;
+                }
+
+                string? envDir = Environment.GetEnvironmentVariable("KERKENEZ_NEWS_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(envDir))
+                {
+                    return Path.GetFullPath(Environment.ExpandEnvironmentVariables(envDir.Trim()));
+                }
+
+                return Path.Combine(SuiteFolder, "news");
+            }
+        }
 
         public static readonly string TempFolder = Path.Combine(
             Path.GetTempPath(),
             "Kerkenez", "news");
 
-        public static readonly string ConfigFilePath = Path.Combine(AppDataFolder, "config.json");
-        public static readonly string FeedsFilePath = Path.Combine(AppDataFolder, "feeds.json");
-        public static readonly string ArticlesFilePath = Path.Combine(AppDataFolder, "articles.dat");
-        public static readonly string TelemetryKeyFilePath = Path.Combine(AppDataFolder, "telemetry.key");
-        public static readonly string TelemetryDirectoryPath = Path.Combine(AppDataFolder, "telemetry");
+        public static string ConfigFilePath => Path.Combine(AppDataFolder, "config.json");
+        public static string FeedsFilePath => Path.Combine(AppDataFolder, "feeds.json");
+        public static string ArticlesFilePath => Path.Combine(AppDataFolder, "articles.dat");
+        public static string DatabaseFilePath => Path.Combine(AppDataFolder, "news.db");
+        public static string TelemetryKeyFilePath => Path.Combine(AppDataFolder, "telemetry.key");
+        public static string TelemetryDirectoryPath => Path.Combine(AppDataFolder, "telemetry");
 
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -29,19 +58,61 @@ namespace KerkenezNews.Services
             PropertyNameCaseInsensitive = true
         };
 
-        public static bool IsFirstInstallation { get; } = !File.Exists(ConfigFilePath);
+        public static bool IsFirstInstallation => !File.Exists(ConfigFilePath);
+
+        public string DataDirectory { get; }
+        public string InstanceConfigFilePath => Path.Combine(DataDirectory, "config.json");
+        public string InstanceFeedsFilePath => Path.Combine(DataDirectory, "feeds.json");
+        public string InstanceArticlesFilePath => Path.Combine(DataDirectory, "articles.dat");
+        public string InstanceDatabaseFilePath => Path.Combine(DataDirectory, "news.db");
+        public string InstanceTelemetryKeyFilePath => Path.Combine(DataDirectory, "telemetry.key");
+        public string InstanceTelemetryDirectoryPath => Path.Combine(DataDirectory, "telemetry");
 
         public AppSettings Settings { get; private set; }
 
         public event Action? SettingsChanged;
 
-        public ConfigService()
+        public static void ConfigureDataDirectory(string? dataDir)
         {
-            EnsureAppDataDirectory();
+            _configuredDataDir = string.IsNullOrWhiteSpace(dataDir)
+                ? null
+                : Path.GetFullPath(Environment.ExpandEnvironmentVariables(dataDir.Trim()));
+        }
+
+        public static string GetCurrentVersion()
+        {
+            try
+            {
+                var asm = typeof(ConfigService).Assembly;
+                string? info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+                if (!string.IsNullOrWhiteSpace(info))
+                {
+                    int plusIdx = info.IndexOf('+');
+                    return (plusIdx > 0 ? info.Substring(0, plusIdx) : info).Trim();
+                }
+
+                var ver = asm.GetName().Version;
+                if (ver != null)
+                {
+                    return $"{ver.Major}.{ver.Minor}.{ver.Build}";
+                }
+            }
+            catch { }
+
+            return "1.1.0";
+        }
+
+        public ConfigService(string? dataDirectory = null)
+        {
+            DataDirectory = string.IsNullOrWhiteSpace(dataDirectory)
+                ? AppDataFolder
+                : Path.GetFullPath(Environment.ExpandEnvironmentVariables(dataDirectory.Trim()));
+
+            EnsureAppDataDirectory(DataDirectory);
             Settings = LoadConfig();
         }
 
-        private static void EnsureAppDataDirectory()
+        private static void EnsureAppDataDirectory(string dataDir)
         {
             try
             {
@@ -50,9 +121,9 @@ namespace KerkenezNews.Services
                     Directory.CreateDirectory(SuiteFolder);
                 }
 
-                if (!Directory.Exists(AppDataFolder))
+                if (!Directory.Exists(dataDir))
                 {
-                    Directory.CreateDirectory(AppDataFolder);
+                    Directory.CreateDirectory(dataDir);
                 }
             }
             catch (Exception ex)
@@ -65,11 +136,11 @@ namespace KerkenezNews.Services
         {
             try
             {
-                EnsureAppDataDirectory();
+                EnsureAppDataDirectory(DataDirectory);
 
-                if (File.Exists(ConfigFilePath))
+                if (File.Exists(InstanceConfigFilePath))
                 {
-                    string json = File.ReadAllText(ConfigFilePath);
+                    string json = File.ReadAllText(InstanceConfigFilePath);
                     var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                     if (loaded != null)
                     {
@@ -148,11 +219,11 @@ namespace KerkenezNews.Services
         {
             try
             {
-                EnsureAppDataDirectory();
+                EnsureAppDataDirectory(DataDirectory);
                 if (settings != null) Settings = settings;
 
                 string json = JsonSerializer.Serialize(Settings, JsonOptions);
-                File.WriteAllText(ConfigFilePath, json);
+                File.WriteAllText(InstanceConfigFilePath, json);
                 if (notify) SettingsChanged?.Invoke();
             }
             catch (Exception ex)
@@ -178,8 +249,12 @@ namespace KerkenezNews.Services
             bool success = true;
             try
             {
-                ShortcutService.RemoveShortcuts();
-                UninstallRegistrationService.Unregister();
+                // Clean optional companion CLI if installed
+                try
+                {
+                    KnewsInstallerService.Uninstall(null, removePathIfEmpty: true);
+                }
+                catch { }
 
                 // Clean only KerkenezNews app data folder (%APPDATA%\Kerkenez\news)
                 if (Directory.Exists(AppDataFolder))

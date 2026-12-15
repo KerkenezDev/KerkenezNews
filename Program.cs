@@ -143,6 +143,8 @@ namespace KerkenezNews
                 if (res != DialogResult.Yes) return;
             }
 
+            try { ShortcutService.RemoveShortcuts(); } catch { }
+            try { UninstallRegistrationService.Unregister(); } catch { }
             bool success = ConfigService.Uninstall();
 
             // Safely delete this application's installation folder if not running in development workspace

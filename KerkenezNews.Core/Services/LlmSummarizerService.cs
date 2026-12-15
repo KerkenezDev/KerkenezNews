@@ -6,12 +6,12 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using KerkenezNews.Languages;
 using KerkenezNews.Models;
 
 namespace KerkenezNews.Services
@@ -41,7 +41,8 @@ namespace KerkenezNews.Services
         public async Task<string> SummarizeArticleAsync(
             NewsArticle article,
             AppSettings settings,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            bool fastFailOnConnectionRefused = false)
         {
             if (settings.IsAiDisabled)
             {
@@ -49,7 +50,7 @@ namespace KerkenezNews.Services
             }
 
             bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
-            if (isLlama)
+            if (isLlama && !fastFailOnConnectionRefused)
             {
                 if (string.IsNullOrWhiteSpace(settings.LlamaModelPath))
                 {
@@ -185,7 +186,8 @@ namespace KerkenezNews.Services
                 }
                 catch (Exception ex)
                 {
-                    if (attempt == maxRetries - 1 || ct.IsCancellationRequested)
+                    bool fastFail = fastFailOnConnectionRefused && IsConnectionRefusedException(ex);
+                    if (fastFail || attempt == maxRetries - 1 || ct.IsCancellationRequested)
                     {
                         return $"(Could not reach LLM backend: {ex.Message})";
                     }
@@ -447,6 +449,84 @@ namespace KerkenezNews.Services
             text = Regex.Replace(text, @"\r?\n{3,}", "\r\n\r\n");
 
             return text.Trim();
+        }
+
+        public static bool IsConnectionRefusedException(Exception? ex)
+        {
+            while (ex != null)
+            {
+                if (ex is SocketException se && se.SocketErrorCode == SocketError.ConnectionRefused)
+                {
+                    return true;
+                }
+                if (ex.Message.Contains("actively refused", StringComparison.OrdinalIgnoreCase) ||
+                    ex.Message.Contains("No connection could be made", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                ex = ex.InnerException;
+            }
+            return false;
+        }
+
+        public static bool IsErrorPlaceholderSummary(string? summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary)) return true;
+            string t = summary.Trim();
+            return t.StartsWith("(Could not", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("(LLM ", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("(Empty", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("(Summarization", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("(No summary", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("Model file not found", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("No GGUF model", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string StripMarkdownToPlainText(string? markdown)
+        {
+            if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
+
+            string text = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
+
+            // Strip fenced code block delimiters while keeping inner code
+            text = Regex.Replace(text, @"(?m)^\s*(?:```|~~~)[^\n]*\n?", "");
+
+            // Images: keep non-empty alt text, drop empty-alt images
+            text = Regex.Replace(text, @"!\[([^\]]*)\]\([^)]+\)", m => m.Groups[1].Value.Trim());
+
+            // Markdown links: keep link label
+            text = Regex.Replace(text, @"\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)", "$1");
+
+            // Angle autolinks: unwrap
+            text = Regex.Replace(text, @"<(https?://[^>\s]+|mailto:[^>\s]+)>", "$1", RegexOptions.IgnoreCase);
+
+            // ATX headings and blockquotes
+            text = Regex.Replace(text, @"(?m)^\s{0,3}#{1,6}\s+", "");
+            text = Regex.Replace(text, @"(?m)^\s{0,3}>\s?", "");
+
+            // Setext heading underlines & horizontal rules
+            text = Regex.Replace(text, @"(?m)^\s*(?:={3,}|-{3,}|\*{3,}|_{3,})\s*$", "");
+
+            // Table separator rows
+            text = Regex.Replace(text, @"(?m)^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$", "");
+
+            // Unordered list markers -> clean bullet
+            text = Regex.Replace(text, @"(?m)^(\s*)[-*+]\s+", "$1• ");
+
+            // Inline emphasis, strike, inline code
+            text = Regex.Replace(text, @"`([^`]+)`", "$1");
+            text = Regex.Replace(text, @"(\*\*\*|\*\*|~~)(.+?)\1", "$2");
+            text = Regex.Replace(text, @"\*([^\*\n]+?)\*", "$1");
+            text = Regex.Replace(text, @"(^|[^\w])(__|_)([^_\n]+?)\2([^\w]|$)", "$1$3$4");
+
+            // Unescape backslash-escaped punctuation
+            text = Regex.Replace(text, @"\\([\\`*_[\]()#+\-.!|~<>])", "$1");
+
+            // Normalize blank lines and spaces
+            text = Regex.Replace(text, @"[ \t]+\n", "\n");
+            text = Regex.Replace(text, @"\n{3,}", "\n\n");
+
+            return text.Trim().Replace("\n", Environment.NewLine);
         }
 
         public async Task<bool> TestConnectionAsync(AppSettings settings, CancellationToken ct = default)
@@ -711,7 +791,8 @@ namespace KerkenezNews.Services
             NewsArticle article,
             string userQuestion,
             AppSettings settings,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            bool fastFailOnConnectionRefused = false)
         {
             if (string.IsNullOrWhiteSpace(userQuestion))
             {
@@ -723,7 +804,8 @@ namespace KerkenezNews.Services
                 new[] { new AskMoreTurn { Question = userQuestion } },
                 settings,
                 onVisibleTextUpdated: null,
-                ct);
+                ct,
+                fastFailOnConnectionRefused: fastFailOnConnectionRefused);
 
             return result.Content;
         }
@@ -733,11 +815,12 @@ namespace KerkenezNews.Services
             IReadOnlyList<AskMoreTurn> turns,
             AppSettings settings,
             Action<string>? onVisibleTextUpdated = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            bool fastFailOnConnectionRefused = false)
         {
             if (settings.IsAiDisabled)
             {
-                return new AskMoreStreamResult { Success = false, Content = Lang.T(StringKeys.AskMoreAiDisabled) };
+                return new AskMoreStreamResult { Success = false, Content = "AI features are currently disabled in Settings." };
             }
 
             if (turns == null || turns.Count == 0 || string.IsNullOrWhiteSpace(turns[turns.Count - 1].Question))
@@ -745,7 +828,7 @@ namespace KerkenezNews.Services
                 return new AskMoreStreamResult { Success = false, Content = string.Empty };
             }
 
-            if (!ValidateLlamaModelPath(settings, out string modelError))
+            if (!fastFailOnConnectionRefused && !ValidateLlamaModelPath(settings, out string modelError))
             {
                 return new AskMoreStreamResult { Success = false, Content = modelError };
             }
@@ -789,7 +872,8 @@ namespace KerkenezNews.Services
                 minimalTemp,
                 tokenBudget,
                 onVisibleTextUpdated,
-                ct);
+                ct,
+                fastFailOnConnectionRefused);
         }
 
         private async Task<AskMoreStreamResult> SendStreamingChatCompletionAsync(
@@ -798,7 +882,8 @@ namespace KerkenezNews.Services
             double temperature,
             int maxTokens,
             Action<string>? onVisibleTextUpdated,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool fastFailOnConnectionRefused = false)
         {
             return await SendChatCompletionCoreAsync(
                 settings,
@@ -808,7 +893,8 @@ namespace KerkenezNews.Services
                 stream: true,
                 "(Request cancelled)",
                 async (response, token) => await ReadStreamingOrJsonResponseAsync(response, onVisibleTextUpdated, token),
-                ct);
+                ct,
+                fastFailOnConnectionRefused);
         }
 
         private async Task<AskMoreStreamResult> SendChatCompletionCoreAsync(
@@ -819,7 +905,8 @@ namespace KerkenezNews.Services
             bool stream,
             string cancelledMessage,
             Func<HttpResponseMessage, CancellationToken, Task<AskMoreStreamResult>> handleSuccessResponse,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool fastFailOnConnectionRefused = false)
         {
             bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
             string endpointUrl = settings.GetEffectiveEndpointUrl();
@@ -886,8 +973,16 @@ namespace KerkenezNews.Services
                 }
                 catch (HttpRequestException ex)
                 {
-                    bool isConnectionRefused = ex.Message.Contains("actively refused", StringComparison.OrdinalIgnoreCase) ||
-                                               ex.Message.Contains("No connection could be made", StringComparison.OrdinalIgnoreCase);
+                    bool isConnectionRefused = IsConnectionRefusedException(ex);
+
+                    if (fastFailOnConnectionRefused && isConnectionRefused)
+                    {
+                        return new AskMoreStreamResult
+                        {
+                            Success = false,
+                            Content = $"Could not reach LLM endpoint ({endpointUrl}): {ex.Message}"
+                        };
+                    }
 
                     if (isLlama)
                     {

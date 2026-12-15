@@ -354,7 +354,9 @@ namespace KerkenezNews.Services
             }
 
             double score = Math.Clamp(ev.EngagementScore, -1.0, 1.0);
-            bool isSkip = string.Equals(ev.EventType, TelemetryEventTypes.ImpressionSkip, StringComparison.OrdinalIgnoreCase);
+            bool isSkip = string.Equals(ev.EventType, TelemetryEventTypes.ImpressionSkip, StringComparison.OrdinalIgnoreCase) ||
+                          (string.Equals(ev.EventType, TelemetryEventTypes.AgentFeedback, StringComparison.OrdinalIgnoreCase) &&
+                           string.Equals(ev.SignalOutcome, TelemetrySignalOutcomes.NegativeSkip, StringComparison.OrdinalIgnoreCase));
 
             double ageDays = Math.Max(0.0, (referenceUtc - ev.OccurredAtUtc).TotalDays);
             double timeWeight = 0.20 + (0.80 * Math.Pow(2.0, -ageDays / HalfLifeDays));

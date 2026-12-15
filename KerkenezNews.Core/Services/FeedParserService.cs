@@ -206,7 +206,7 @@ namespace KerkenezNews.Services
 
                 CleanContainerDom(container, baseUri);
                 string markdown = PostProcessMarkdown(ConvertHtmlWithReverseMarkdown(container.InnerHtml));
-                string plain = MarkdownRtfRenderer.StripMarkdownToPlainText(markdown);
+                string plain = LlmSummarizerService.StripMarkdownToPlainText(markdown);
 
                 if (plain.Length < 120 && doc.Body != null && container != doc.Body)
                 {
@@ -216,10 +216,10 @@ namespace KerkenezNews.Services
                         ? PostProcessMarkdown(ConvertHtmlWithReverseMarkdown(bodyHtml))
                         : TruncateWithEllipsis(StripHtmlToPlainText(bodyHtml), 3500);
 
-                    if (MarkdownRtfRenderer.StripMarkdownToPlainText(bodyMarkdown).Length > plain.Length)
+                    if (LlmSummarizerService.StripMarkdownToPlainText(bodyMarkdown).Length > plain.Length)
                     {
                         markdown = bodyMarkdown;
-                        plain = MarkdownRtfRenderer.StripMarkdownToPlainText(markdown);
+                        plain = LlmSummarizerService.StripMarkdownToPlainText(markdown);
                     }
                 }
 
@@ -450,7 +450,7 @@ namespace KerkenezNews.Services
         {
             if (string.IsNullOrEmpty(trimmedLine)) return false;
 
-            string plain = MarkdownRtfRenderer.StripMarkdownToPlainText(trimmedLine);
+            string plain = LlmSummarizerService.StripMarkdownToPlainText(trimmedLine);
             if (string.IsNullOrWhiteSpace(plain) || plain.Length > 220) return false;
 
             return plain.StartsWith("Cookie", StringComparison.OrdinalIgnoreCase) ||

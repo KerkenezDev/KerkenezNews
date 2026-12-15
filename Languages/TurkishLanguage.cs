@@ -274,6 +274,21 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsTelemetryClearConfirm] = "Yerel olarak saklanan tüm şifreli telemetri kayıtları ve öğrenilen öneri tercihleri kalıcı olarak silinsin mi?";
             Strings[StringKeys.SettingsTelemetryClearedNotice] = "Tüm yerel telemetri kayıtları ve öğrenilen tercihler temizlendi.";
 
+            // Companion CLI (knews)
+            Strings[StringKeys.SettingsSecCli] = "Yardımcı CLI (knews) ve Ajan Erişimi";
+            Strings[StringKeys.SettingsCliHelp] = "Betikler ve yerel ajanlar için GitHub Sürümlerinden indirilen ve SHA-256 ile doğrulanan isteğe bağlı konsol aracı (%LOCALAPPDATA%\\Programs\\Kerkenez\\bin\\knews.exe).";
+            Strings[StringKeys.SettingsCliInstallBtn] = "CLI'yi Kur";
+            Strings[StringKeys.SettingsCliUpdateBtn] = "CLI'yi Güncelle";
+            Strings[StringKeys.SettingsCliUninstallBtn] = "CLI'yi Kaldır";
+            Strings[StringKeys.SettingsCliAddPathBtn] = "Kullanıcı PATH'ine Ekle";
+            Strings[StringKeys.SettingsCliCopySkillBtn] = "Ajan Yeteneğini Kopyala";
+            Strings[StringKeys.SettingsCliStatusNotInstalled] = "Durum: Kurulu değil  •  Konum: {0}";
+            Strings[StringKeys.SettingsCliStatusInstalled] = "Durum: Kurulu (v{0})  •  {1}";
+            Strings[StringKeys.SettingsCliStatusUpdateAvail] = "Durum: Kurulu (v{0}, v{1} mevcut)  •  {2}";
+            Strings[StringKeys.SettingsCliPathOn] = "Kullanıcı PATH'inde";
+            Strings[StringKeys.SettingsCliPathOff] = "PATH'te değil";
+            Strings[StringKeys.SettingsCliSkillCopied] = "knews ajan SKILL.md metni panoya kopyalandı!";
+
             // Status Strip
             Strings[StringKeys.StatusStartingUp] = "Kerkenez Haber başlatılıyor...";
             Strings[StringKeys.StatusReady] = "Hazır";

@@ -9,7 +9,10 @@ namespace KerkenezNews.Models
     public class AppSettings
     {
         // Application Version
-        public string AppVersion { get; set; } = "1.0.0";
+        public string AppVersion { get; set; } = ConfigService.GetCurrentVersion();
+
+        // Companion CLI (`knews.exe`)
+        public string InstalledKnewsVersion { get; set; } = "";
 
         // Language ("en", "tr")
         public string Language { get; set; } = "en";

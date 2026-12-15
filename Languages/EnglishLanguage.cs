@@ -274,6 +274,21 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsTelemetryClearConfirm] = "Permanently delete all locally stored encrypted telemetry records and reset learned recommendation preferences?";
             Strings[StringKeys.SettingsTelemetryClearedNotice] = "All local telemetry records and learned preferences have been cleared.";
 
+            // Companion CLI (knews)
+            Strings[StringKeys.SettingsSecCli] = "Companion CLI (knews) & Agent Access";
+            Strings[StringKeys.SettingsCliHelp] = "Optional standalone console CLI (knews.exe) downloaded and SHA-256 verified from GitHub Releases into %LOCALAPPDATA%\\Programs\\Kerkenez\\bin for scripts and local agents.";
+            Strings[StringKeys.SettingsCliInstallBtn] = "Install CLI";
+            Strings[StringKeys.SettingsCliUpdateBtn] = "Update CLI";
+            Strings[StringKeys.SettingsCliUninstallBtn] = "Uninstall CLI";
+            Strings[StringKeys.SettingsCliAddPathBtn] = "Add bin to User PATH";
+            Strings[StringKeys.SettingsCliCopySkillBtn] = "Copy Agent Skill";
+            Strings[StringKeys.SettingsCliStatusNotInstalled] = "Status: Not installed  •  Path: {0}";
+            Strings[StringKeys.SettingsCliStatusInstalled] = "Status: Installed (v{0})  •  {1}";
+            Strings[StringKeys.SettingsCliStatusUpdateAvail] = "Status: Installed (v{0}, v{1} available)  •  {2}";
+            Strings[StringKeys.SettingsCliPathOn] = "On User PATH";
+            Strings[StringKeys.SettingsCliPathOff] = "Not on User PATH";
+            Strings[StringKeys.SettingsCliSkillCopied] = "Copied knews agent SKILL.md to clipboard!";
+
             // Status Strip
             Strings[StringKeys.StatusStartingUp] = "Initializing Kerkenez News...";
             Strings[StringKeys.StatusReady] = "Ready";

@@ -924,49 +924,7 @@ namespace KerkenezNews.Services
         /// </summary>
         public static string StripMarkdownToPlainText(string? markdown)
         {
-            if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
-
-            string text = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
-
-            // Strip fenced code block delimiters while keeping inner code
-            text = Regex.Replace(text, @"(?m)^\s*(?:```|~~~)[^\n]*\n?", "");
-
-            // Images: keep non-empty alt text, drop empty-alt images
-            text = Regex.Replace(text, @"!\[([^\]]*)\]\([^)]+\)", m => m.Groups[1].Value.Trim());
-
-            // Markdown links: keep link label
-            text = Regex.Replace(text, @"\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)", "$1");
-
-            // Angle autolinks: unwrap
-            text = Regex.Replace(text, @"<(https?://[^>\s]+|mailto:[^>\s]+)>", "$1", RegexOptions.IgnoreCase);
-
-            // ATX headings and blockquotes
-            text = Regex.Replace(text, @"(?m)^\s{0,3}#{1,6}\s+", "");
-            text = Regex.Replace(text, @"(?m)^\s{0,3}>\s?", "");
-
-            // Setext heading underlines & horizontal rules
-            text = Regex.Replace(text, @"(?m)^\s*(?:={3,}|-{3,}|\*{3,}|_{3,})\s*$", "");
-
-            // Table separator rows
-            text = Regex.Replace(text, @"(?m)^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$", "");
-
-            // Unordered list markers -> clean bullet
-            text = Regex.Replace(text, @"(?m)^(\s*)[-*+]\s+", "$1• ");
-
-            // Inline emphasis, strike, inline code
-            text = Regex.Replace(text, @"`([^`]+)`", "$1");
-            text = Regex.Replace(text, @"(\*\*\*|\*\*|~~)(.+?)\1", "$2");
-            text = Regex.Replace(text, @"\*([^\*\n]+?)\*", "$1");
-            text = Regex.Replace(text, @"(^|[^\w])(__|_)([^_\n]+?)\2([^\w]|$)", "$1$3$4");
-
-            // Unescape backslash-escaped punctuation
-            text = Regex.Replace(text, @"\\([\\`*_[\]()#+\-.!|~<>])", "$1");
-
-            // Normalize blank lines and spaces
-            text = Regex.Replace(text, @"[ \t]+\n", "\n");
-            text = Regex.Replace(text, @"\n{3,}", "\n\n");
-
-            return text.Trim().Replace("\n", Environment.NewLine);
+            return LlmSummarizerService.StripMarkdownToPlainText(markdown);
         }
 
         public static bool TryNormalizeWebOrMailtoUrl(string? rawUrl, out string normalizedUrl)

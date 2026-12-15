@@ -8,7 +8,7 @@ namespace KerkenezNews.Services
     public static class UninstallRegistrationService
     {
         private const string RegistryKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\KerkenezNews";
-        public const string CurrentVersion = "1.0.0";
+        public static string CurrentVersion => ConfigService.GetCurrentVersion();
 
         public static void RegisterOrUpdate()
         {

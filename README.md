@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#features">Features</a> •
   <a href="#local-recommendations--encrypted-telemetry">Recommendations &amp; Telemetry</a> •
+  <a href="#companion-cli-knews--agent-integration">Companion CLI (knews)</a> •
   <a href="#architecture--ai-backends">AI Backends</a> •
   <a href="#getting-started">Getting Started</a> •
   <a href="#building-from-source">Building from Source</a> •
@@ -47,7 +48,8 @@
   - **UI Scaling Presets**: Quick-click sizing presets for window proportions, pane widths, and summary heights.
   - **Bookmarks ("Saved")**: Pin critical news stories for permanent offline reference.
 - **Bilingual Localization**: Built-in support for **English** and **Turkish** with instant switching.
-- **Zero Third-Party Bloat**: Built directly on native .NET 10 Windows Forms with no heavy third-party framework overhead.
+- **Optional Companion CLI (`knews`)**: Downloadable directly from **Settings → Companion CLI (`knews`)** via SHA-256 verified GitHub Releases, exposing telemetry-ranked briefings, background summarization into SQLite, grounded Q&A, and agent telemetry feedback.
+- **Zero Third-Party Bloat**: Built directly on native .NET 10 Windows Forms + SQLite WAL (`Microsoft.Data.Sqlite`) with no heavy framework overhead.
 
 ---
 
@@ -79,6 +81,24 @@ Only meaningful reading signals are kept—raw sub-500ms clicks and noise are au
 - Pick your feed balance mode: **Focused**, **Balanced**, or **Exploratory**.
 - Toggle **Keep unread news above already-read articles** and **Limit repeated sources and near-duplicate headlines back-to-back**.
 - Set telemetry retention (**7–3650 days**, default **365 days**), inspect your live learning stage (`Cold Start` / `Learning` / `Personalized`) and encrypted store statistics, or wipe all telemetry and learned preferences in one click with **Clear Telemetry & Reset Learning**.
+
+---
+
+## ⌨️ Companion CLI (`knews`) & Agent Integration
+
+Kerkenez News ships an optional standalone console CLI (`knews.exe`) designed for both interactive scripts and local voice/text agents (such as `KerkenezAgent`).
+
+- **Optional Installation**: In Kerkenez News, open **Settings → Companion CLI (`knews`)** and click **Install CLI** to download and SHA-256 verify `knews.exe` from the matching GitHub Release into `%LOCALAPPDATA%\Programs\Kerkenez\bin\knews.exe` (and optionally add it to your User `PATH`).
+- **Low-Latency Agent Briefing Flow**:
+  1. `knews top --count 5 --max-age 15 --summarize-bg --plain --json` — returns the top 5 telemetry-ranked unread headlines **immediately** (zero LLM wait) while spawning a detached single-instance worker to summarize them in rank order into `news.db`.
+  2. `knews summary <article_id> --wait --timeout 45 --plain --json` — returns immediately if ready (including TTS-friendly `summary_plain`), or bumps priority and waits for the background worker.
+  3. `knews ask <article_id> "<question>" --json` & `knews read <article_id> --fetch-full --mark-read --plain --json` — grounded Q&A and full-article reading.
+  4. `knews feedback <article_id> --signal opened|summary-read|followup|dismissed|skipped --mark-read --json` — feeds agent interactions back into the on-device recommender.
+- **Full CLI Parity**: `status`, `profile`, `feeds list|add|pause|resume|remove`, `sync`, `list`, `search`, `read`, `mark`, `summarize`, `ask`, `feedback`, plus `--skill` to print the agent `SKILL.md`.
+
+> [!WARNING]
+> **Agent VRAM / OOM Warning (`--start-llama`):**
+> By default, `knews` **never** starts `llama-server.exe`. In agent setups that already hold a local LLM in GPU VRAM, **do NOT pass `--start-llama`**—spawning a second `llama-server` instance risks GPU OOM or severe VRAM thrashing. Omit `--start-llama` and let `knews` connect to the already-running endpoint via `config.json` or `--endpoint <url> --model <name>` (or use Ollama / a Cloud backend). Only pass `--start-llama` in standalone headless sessions when no other process owns GPU VRAM.
 
 ---
 
@@ -133,11 +153,12 @@ dotnet build -c Release
 dotnet run -c Release
 ```
 
-### Publishing Single-File Executable
-To generate a self-contained, standalone single executable that does not require .NET to be pre-installed:
+### Publishing Single-File Executables
+To generate framework-dependent single-file executables (requiring the .NET 10 Desktop Runtime):
 
 ```bash
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o "publish"
+dotnet publish KerkenezNews.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "publish"
+dotnet publish knews/knews.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "publish-cli"
 ```
 
 ---
@@ -147,7 +168,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 All user configurations, feed lists, articles, AI summaries, and optional local telemetry are stored strictly on your machine under `%AppData%\Kerkenez\news\`:
 
 - `config.json` — application preferences, UI layout, and chosen headline sort order.
-- Feeds, cached articles, and AI summaries — local JSON storage.
+- `news.db` — concurrent SQLite WAL database storing feeds, cached articles, AI summaries, and background summary job states (automatically migrated once from legacy `feeds.json` / `articles.dat`, keeping `.migrated.bak` backups).
 - `telemetry.key` & `telemetry/*.knt` — optional DPAPI-protected 256-bit AES-GCM key and encrypted monthly reading-signal batches.
 
 **Privacy guarantees:**

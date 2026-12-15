@@ -16,6 +16,7 @@ namespace KerkenezNews.Services
         public const uint SIF_TRACKPOS = 0x0010;
         public const uint SIF_ALL = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_TRACKPOS;
         public const int LVM_GETHEADER = 0x101F;
+        public const int LVM_GETCOUNTPERPAGE = 0x1028;
         public const int LVM_GETTOOLTIPS = 0x104E;
         public const int TTM_POP = 0x041C;
         public const int VK_UP = 0x26;
@@ -242,6 +243,18 @@ namespace KerkenezNews.Services
             }
             catch { }
             return fallbackHeight;
+        }
+
+        public static int GetListViewVisibleRowCount(IntPtr listViewHandle, int fallbackRows = 10)
+        {
+            if (listViewHandle == IntPtr.Zero) return fallbackRows;
+            try
+            {
+                int count = unchecked((int)SendMessage(listViewHandle, LVM_GETCOUNTPERPAGE, IntPtr.Zero, IntPtr.Zero));
+                if (count > 0) return count;
+            }
+            catch { }
+            return fallbackRows;
         }
 
         public static void FocusMainWindow(Process process)

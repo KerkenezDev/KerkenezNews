@@ -125,6 +125,18 @@ namespace KerkenezNews.UI.Tabs
         private Label _lblRecommendProfileStats = null!;
         private Label _lblTelemetryStats = null!;
         private Button _btnClearTelemetry = null!;
+
+        // Companion CLI (knews) controls
+        private FlowLayoutPanel _cardCli = null!;
+        private Label _lblSecCli = null!;
+        private Label _lblCliHelp = null!;
+        private Label _lblCliStatus = null!;
+        private Label _lblCliActionResult = null!;
+        private Button _btnCliInstallOrUpdate = null!;
+        private Button _btnCliUninstall = null!;
+        private Button _btnCliAddPath = null!;
+        private Button _btnCliCopySkill = null!;
+
         private float _scale = 1.0f;
         private int _currentCardW = 600;
 
@@ -742,6 +754,65 @@ namespace KerkenezNews.UI.Tabs
             _mainFlow.Controls.Add(_cardRecommendations);
 
             // ==========================================
+            // SECTION 5B: COMPANION CLI (knews)
+            // ==========================================
+            _cardCli = CreateCardPanel(cardW, scale);
+            _lblSecCli = CreateSectionHeader("⌨️ " + Lang.T(StringKeys.SettingsSecCli), scale);
+            _cardCli.Controls.Add(_lblSecCli);
+
+            _lblCliHelp = CreateHintLabel(Lang.T(StringKeys.SettingsCliHelp), scale);
+            _lblCliHelp.MaximumSize = new Size(cardW - (int)(32 * scale), 0);
+            _cardCli.Controls.Add(_lblCliHelp);
+
+            _lblCliStatus = new Label
+            {
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(45, 55, 72),
+                Margin = new Padding(0, (int)(4 * scale), 0, (int)(8 * scale)),
+                UseMnemonic = false
+            };
+            _cardCli.Controls.Add(_lblCliStatus);
+
+            var pnlCliBtns = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
+            };
+
+            _btnCliInstallOrUpdate = CreatePillButton(Lang.T(StringKeys.SettingsCliInstallBtn), scale);
+            _btnCliInstallOrUpdate.Click += async (s, e) => await OnCliInstallOrUpdateClick();
+
+            _btnCliUninstall = CreatePillButton(Lang.T(StringKeys.SettingsCliUninstallBtn), scale);
+            _btnCliUninstall.Click += (s, e) => OnCliUninstallClick();
+
+            _btnCliAddPath = CreatePillButton(Lang.T(StringKeys.SettingsCliAddPathBtn), scale);
+            _btnCliAddPath.Click += (s, e) => OnCliAddPathClick();
+
+            _btnCliCopySkill = CreatePillButton(Lang.T(StringKeys.SettingsCliCopySkillBtn), scale);
+            _btnCliCopySkill.Click += (s, e) => OnCliCopySkillClick();
+
+            pnlCliBtns.Controls.Add(_btnCliInstallOrUpdate);
+            pnlCliBtns.Controls.Add(_btnCliUninstall);
+            pnlCliBtns.Controls.Add(_btnCliAddPath);
+            pnlCliBtns.Controls.Add(_btnCliCopySkill);
+            _cardCli.Controls.Add(pnlCliBtns);
+
+            _lblCliActionResult = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(cardW - (int)(32 * scale), 0),
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(80, 80, 80),
+                Margin = new Padding(0, (int)(4 * scale), 0, 0),
+                UseMnemonic = false
+            };
+            _cardCli.Controls.Add(_lblCliActionResult);
+            _mainFlow.Controls.Add(_cardCli);
+
+            // ==========================================
             // SECTION 6: SYSTEM PROMPT
             // ==========================================
             var cardPrompt = CreateCardPanel(cardW, scale);
@@ -815,6 +886,9 @@ namespace KerkenezNews.UI.Tabs
                 _cardRecommendations.Width = newW;
                 _lblRecommendationsHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
                 _lblTelemetryHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _cardCli.Width = newW;
+                _lblCliHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _lblCliActionResult.MaximumSize = new Size(newW - (int)(32 * scale), 0);
                 cardPrompt.Width = newW;
                 _txtPrompt.Width = newW - (int)(32 * scale);
                 cardAskMorePrompt.Width = newW;
@@ -1203,6 +1277,7 @@ namespace KerkenezNews.UI.Tabs
                 _numTelemetryRetentionDays.Value = Math.Clamp(s.TelemetryRetentionDays, _numTelemetryRetentionDays.Minimum, _numTelemetryRetentionDays.Maximum);
             }
             UpdateTelemetryStatsLabel();
+            UpdateCliStatusUi();
 
             UpdateBatteryNotice();
         }
@@ -1385,6 +1460,13 @@ namespace KerkenezNews.UI.Tabs
             if (_btnClearTelemetry != null) _btnClearTelemetry.Text = "🗑 " + Lang.T(StringKeys.SettingsTelemetryClearBtn);
             UpdateTelemetryStatsLabel();
 
+            if (_lblSecCli != null) _lblSecCli.Text = "⌨️ " + Lang.T(StringKeys.SettingsSecCli);
+            if (_lblCliHelp != null) _lblCliHelp.Text = Lang.T(StringKeys.SettingsCliHelp);
+            if (_btnCliUninstall != null) _btnCliUninstall.Text = Lang.T(StringKeys.SettingsCliUninstallBtn);
+            if (_btnCliAddPath != null) _btnCliAddPath.Text = Lang.T(StringKeys.SettingsCliAddPathBtn);
+            if (_btnCliCopySkill != null) _btnCliCopySkill.Text = Lang.T(StringKeys.SettingsCliCopySkillBtn);
+            UpdateCliStatusUi();
+
             UpdateBatteryNotice();
         }
 
@@ -1441,6 +1523,101 @@ namespace KerkenezNews.UI.Tabs
                 stats.BatchCount,
                 stats.FileCount,
                 sizeText);
+        }
+
+        private void UpdateCliStatusUi()
+        {
+            if (_lblCliStatus == null || _btnCliInstallOrUpdate == null) return;
+
+            var status = KnewsInstallerService.GetStatus(_configService);
+            string pathState = status.IsOnUserPath
+                ? Lang.T(StringKeys.SettingsCliPathOn)
+                : Lang.T(StringKeys.SettingsCliPathOff);
+
+            if (!status.IsBinaryPresent)
+            {
+                _lblCliStatus.Text = Lang.Format(StringKeys.SettingsCliStatusNotInstalled, status.BinaryPath);
+                _lblCliStatus.ForeColor = Color.FromArgb(90, 95, 105);
+                _btnCliInstallOrUpdate.Text = Lang.T(StringKeys.SettingsCliInstallBtn);
+                _btnCliInstallOrUpdate.Enabled = true;
+                _btnCliUninstall.Enabled = false;
+                _btnCliAddPath.Enabled = !status.IsOnUserPath;
+            }
+            else if (status.NeedsUpdate)
+            {
+                _lblCliStatus.Text = Lang.Format(
+                    StringKeys.SettingsCliStatusUpdateAvail,
+                    string.IsNullOrWhiteSpace(status.InstalledVersion) ? "?" : status.InstalledVersion,
+                    status.AppVersion,
+                    pathState);
+                _lblCliStatus.ForeColor = Color.FromArgb(190, 110, 20);
+                _btnCliInstallOrUpdate.Text = Lang.T(StringKeys.SettingsCliUpdateBtn);
+                _btnCliInstallOrUpdate.Enabled = true;
+                _btnCliUninstall.Enabled = true;
+                _btnCliAddPath.Enabled = !status.IsOnUserPath;
+            }
+            else
+            {
+                _lblCliStatus.Text = Lang.Format(
+                    StringKeys.SettingsCliStatusInstalled,
+                    status.InstalledVersion,
+                    pathState);
+                _lblCliStatus.ForeColor = Color.FromArgb(40, 145, 70);
+                _btnCliInstallOrUpdate.Text = Lang.T(StringKeys.SettingsCliUpdateBtn);
+                _btnCliInstallOrUpdate.Enabled = true;
+                _btnCliUninstall.Enabled = true;
+                _btnCliAddPath.Enabled = !status.IsOnUserPath;
+            }
+        }
+
+        private async Task OnCliInstallOrUpdateClick()
+        {
+            _btnCliInstallOrUpdate.Enabled = false;
+            _btnCliUninstall.Enabled = false;
+            _lblCliActionResult.ForeColor = Color.FromArgb(0, 102, 204);
+
+            var progress = new Progress<string>(msg =>
+            {
+                if (!IsDisposed) _lblCliActionResult.Text = msg;
+            });
+
+            var result = await KnewsInstallerService.InstallOrUpdateFromReleaseAsync(_configService, progress);
+            _lblCliActionResult.ForeColor = result.Success ? Color.FromArgb(40, 145, 70) : Color.FromArgb(195, 45, 45);
+            _lblCliActionResult.Text = result.Message;
+            _logger.Report($"[knews CLI] {result.Message}");
+            UpdateCliStatusUi();
+        }
+
+        private void OnCliUninstallClick()
+        {
+            var result = KnewsInstallerService.Uninstall(_configService, removePathIfEmpty: true);
+            _lblCliActionResult.ForeColor = result.Success ? Color.FromArgb(40, 145, 70) : Color.FromArgb(195, 45, 45);
+            _lblCliActionResult.Text = result.Message;
+            _logger.Report($"[knews CLI] {result.Message}");
+            UpdateCliStatusUi();
+        }
+
+        private void OnCliAddPathClick()
+        {
+            var result = KnewsInstallerService.AddBinFolderToUserPath();
+            _lblCliActionResult.ForeColor = result.Success ? Color.FromArgb(40, 145, 70) : Color.FromArgb(195, 45, 45);
+            _lblCliActionResult.Text = result.Message;
+            UpdateCliStatusUi();
+        }
+
+        private void OnCliCopySkillClick()
+        {
+            try
+            {
+                Clipboard.SetText(KnewsSkillDocument.Markdown);
+                _lblCliActionResult.ForeColor = Color.FromArgb(40, 145, 70);
+                _lblCliActionResult.Text = Lang.T(StringKeys.SettingsCliSkillCopied);
+            }
+            catch (Exception ex)
+            {
+                _lblCliActionResult.ForeColor = Color.FromArgb(195, 45, 45);
+                _lblCliActionResult.Text = ex.Message;
+            }
         }
 
         private class ComboBoxItem
