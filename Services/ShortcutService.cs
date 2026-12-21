@@ -92,6 +92,12 @@ namespace KerkenezNews.Services
 
                 if (createDesktop)
                 {
+                    string? desktopDir = Path.GetDirectoryName(DesktopShortcutPath);
+                    if (!string.IsNullOrWhiteSpace(desktopDir))
+                    {
+                        Directory.CreateDirectory(desktopDir);
+                    }
+
                     dynamic shortcut = shell.CreateShortcut(DesktopShortcutPath);
                     shortcut.TargetPath = exePath;
                     shortcut.WorkingDirectory = appDir;
@@ -102,7 +108,13 @@ namespace KerkenezNews.Services
 
                 if (createStartMenu)
                 {
-                    dynamic shortcut = shell.CreateShortcut(StartMenuShortcutPath);
+                    string? suiteDir = Path.GetDirectoryName(SuiteStartMenuShortcutPath);
+                    if (!string.IsNullOrWhiteSpace(suiteDir))
+                    {
+                        Directory.CreateDirectory(suiteDir);
+                    }
+
+                    dynamic shortcut = shell.CreateShortcut(SuiteStartMenuShortcutPath);
                     shortcut.TargetPath = exePath;
                     shortcut.WorkingDirectory = appDir;
                     shortcut.Description = "Kerkenez News - Local-first news feed reader with optional AI briefing";
