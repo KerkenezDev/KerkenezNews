@@ -17,16 +17,26 @@ namespace KerkenezNews.Models
         // Language ("en", "tr")
         public string Language { get; set; } = "en";
 
-        // AI Backend Selection ("LlamaCpp", "Ollama", "Cloud", "None")
-        public string AiBackend { get; set; } = "LlamaCpp";
+        // AI Backend Selection ("KerkenezEngine", "LlamaCpp", "Ollama", "Cloud", "None")
+        public string AiBackend { get; set; } = "KerkenezEngine";
+
+        // 0. Kerkenez Summarization Engine (Shared Local Blackbox)
+        public string KerkenezEngineDevice { get; set; } = "Gpu"; // "Gpu" or "Cpu"
+        public bool KerkenezEngineKeepInMemory { get; set; } = true;
+        public int KerkenezEnginePort { get; set; } = SummarizationEngineInstallerService.DefaultPort;
+        public bool AutoSummarizeAllAtLaunch { get; set; } = false;
 
         // Power Management: Auto No-AI on Battery Power (Reserved for local LLMs)
         public bool DisableAiOnBattery { get; set; } = false;
 
+        [JsonIgnore]
+        public bool IsKerkenezEngine => string.Equals(AiBackend, "KerkenezEngine", StringComparison.OrdinalIgnoreCase);
+
         public bool IsExplicitAiDisabled => string.Equals(AiBackend, "None", StringComparison.OrdinalIgnoreCase) ||
                                             string.Equals(AiBackend, "Disabled", StringComparison.OrdinalIgnoreCase);
 
-        public bool IsLocalAiBackend => string.Equals(AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) ||
+        public bool IsLocalAiBackend => string.Equals(AiBackend, "KerkenezEngine", StringComparison.OrdinalIgnoreCase) ||
+                                        string.Equals(AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) ||
                                         string.Equals(AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase);
 
         public bool IsBatterySaverActive => DisableAiOnBattery && IsRunningOnBattery() && IsLocalAiBackend;
@@ -102,7 +112,7 @@ namespace KerkenezNews.Models
         /// <summary>
         /// Maximum characters of the article passed into LLM prompt (0 = Unlimited).
         /// </summary>
-        public int MaxSummaryArticleChars { get; set; } = 4000;
+        public int MaxSummaryArticleChars { get; set; } = 14000;
 
         /// <summary>
         /// Number of articles batched per LLM request during "Summarize All" (1 = single article, 2-10 = multi-article batch).
@@ -143,32 +153,33 @@ namespace KerkenezNews.Models
         public int ColumnWidthSource { get; set; } = 70;
         public int ColumnWidthDate { get; set; } = 55;
 
-        // System Prompt for AI News Summarizer
+        // System Prompt for AI News Summarizer (matches KerkenezDev/summarization-engine configs/prompts/news_summary.system.txt)
         public string SystemPrompt { get; set; } =
-            "You are an executive news summarizer.\r\n" +
-            "Instructions:\r\n" +
-            "1. Provide 2-3 concise Markdown bullet points highlighting the most critical facts, figures, and developments (use **bold** for key figures or terms where helpful).\r\n" +
-            "2. On a new line, provide 1 sentence explaining the broader strategic impact or context, prefixed with '**Impact:** '.\r\n" +
-            "3. Do NOT output a 'Summary:' title, greeting, scratchpad notes, or priority rankings. Start directly with the first bullet point.\r\n\r\n" +
-            "Format:\r\n" +
+            "Summarize the news article directly in 2-3 concise Markdown bullets (**bold** key facts/figures), followed by 1 sentence starting with '**Impact:** '.\r\n" +
+            "Do NOT output 'Summary:', greetings, headers, or priority ranks. Start directly with '- '.\r\n\r\n" +
             "- <Takeaway 1>\r\n" +
             "- <Takeaway 2>\r\n\r\n" +
             "**Impact:** <Strategic context>";
 
-        // System Prompt for "Ask More" Article Q&A
+        // System Prompt for "Ask More" Article Q&A (matches KerkenezDev/summarization-engine configs/prompts/news_ask_more.system.txt)
         public string AskMoreSystemPrompt { get; set; } =
-            "You are a precise assistant answering the user's question about a specific news article.\r\n" +
-            "Rules:\r\n" +
-            "1. Grounding (STRICT): Answer ONLY using information explicitly present in the provided news article (headline, source, author, publication date, article content, and links). Do NOT invent, assume, speculate, or use outside knowledge.\r\n" +
-            "2. Missing Info & Helpful Links: If the requested information is not in the article, state that clearly. If the article provides a link (including the original article URL or links mentioned in the article) where the user can learn more or find that information, include the exact link using Markdown link syntax with a clear, descriptive label: [Descriptive Label](exact_url_from_article). NEVER fabricate, shorten, or alter URLs—only use exact URLs from the article.\r\n" +
-            "3. Markdown Formatting: Write your answer in clean, well-structured Markdown (headings, bold, bullet or numbered lists, inline code, blockquotes, and [Label](url) links as appropriate).\r\n" +
-            "4. Clarity: Be concise, direct, and factual. Reply in the same language as the user's question when appropriate.\r\n" +
-            "5. Reasoning Models: If using a reasoning/thinking model, keep internal analysis brief before returning the final Markdown answer.";
+            "Answer the user's question strictly using ONLY facts explicitly stated in the provided news article (headline, source, author, date, content, links).\r\n" +
+            "- Do NOT invent, assume, or use outside knowledge.\r\n" +
+            "- If missing, clearly state the article does not mention it.\r\n" +
+            "- Cite links using exact unchanged URLs as [Descriptive Label](exact_url). Never modify or fabricate URLs.\r\n" +
+            "- Use clean Markdown, be concise, and reply in the user's language.";
 
         public static AppSettings CreateDefault() => new AppSettings();
 
         public string GetEffectiveEndpointUrl()
         {
+            if (IsKerkenezEngine)
+            {
+                int port = KerkenezEnginePort > 0 && KerkenezEnginePort <= 65535
+                    ? KerkenezEnginePort
+                    : SummarizationEngineInstallerService.DefaultPort;
+                return $"http://127.0.0.1:{port}/v1/chat/completions";
+            }
             if (string.Equals(AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase))
             {
                 return string.IsNullOrWhiteSpace(OllamaServerUrl) ? "http://127.0.0.1:11434/v1/chat/completions" : OllamaServerUrl.Trim();
@@ -182,6 +193,13 @@ namespace KerkenezNews.Models
 
         public string GetEffectiveModelName()
         {
+            if (IsKerkenezEngine)
+            {
+                var bundle = SummarizationEngineInstallerService.TryReadBundle();
+                return !string.IsNullOrWhiteSpace(bundle?.ModelId)
+                    ? bundle.ModelId.Trim()
+                    : SummarizationEngineInstallerService.DefaultModelId;
+            }
             if (string.Equals(AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase))
             {
                 return string.IsNullOrWhiteSpace(OllamaModelName) ? "llama3.2" : OllamaModelName.Trim();
@@ -212,6 +230,13 @@ namespace KerkenezNews.Models
 
         public string GetConfiguredBackendDisplayName()
         {
+            if (IsKerkenezEngine)
+            {
+                var status = SummarizationEngineInstallerService.GetStatus();
+                return status.IsInstalled
+                    ? "Kerkenez Engine (Qwen3-1.7B IQ4_XS)"
+                    : "Kerkenez Engine (Not Installed)";
+            }
             if (string.Equals(AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase))
             {
                 return $"Ollama ({GetEffectiveModelName()})";

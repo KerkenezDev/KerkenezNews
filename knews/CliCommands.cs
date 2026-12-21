@@ -56,7 +56,19 @@ namespace KerkenezNews.Cli
             if (!string.IsNullOrWhiteSpace(endpoint))
             {
                 string trimmed = endpoint.Trim();
-                if (string.Equals(clone.AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase))
+                if (clone.IsKerkenezEngine)
+                {
+                    if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) && uri.IsLoopback && uri.Port > 0)
+                    {
+                        clone.KerkenezEnginePort = uri.Port;
+                    }
+                    else
+                    {
+                        clone.AiBackend = "LlamaCpp";
+                        clone.LlamaServerUrl = trimmed;
+                    }
+                }
+                else if (string.Equals(clone.AiBackend, "Ollama", StringComparison.OrdinalIgnoreCase))
                     clone.OllamaServerUrl = trimmed;
                 else if (string.Equals(clone.AiBackend, "Cloud", StringComparison.OrdinalIgnoreCase))
                     clone.CloudApiUrl = trimmed;
@@ -76,6 +88,36 @@ namespace KerkenezNews.Cli
             }
 
             return clone;
+        }
+
+        internal static async Task<bool> StartLocalLlamaIfNeededAsync(
+            LlamaServerManager llamaManager,
+            AppSettings effectiveSettings,
+            CancellationToken ct)
+        {
+            if (effectiveSettings.IsKerkenezEngine)
+            {
+                bool cpuOnly = string.Equals(effectiveSettings.KerkenezEngineDevice, "Cpu", StringComparison.OrdinalIgnoreCase);
+                return await llamaManager.StartFromBundleAsync(
+                    ConfigService.SummarizationEngineFolder,
+                    effectiveSettings.KerkenezEnginePort,
+                    cpuOnly,
+                    logger: null,
+                    ct).ConfigureAwait(false);
+            }
+
+            if (string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+            {
+                return await llamaManager.StartAsync(
+                    effectiveSettings.LlamaModelPath,
+                    effectiveSettings.LlamaServerPort,
+                    effectiveSettings.LlamaGpuLayers,
+                    effectiveSettings.LlamaContextSize,
+                    logger: null,
+                    ct).ConfigureAwait(false);
+            }
+
+            return true;
         }
 
         public static int Status(ParsedCliArgs args, ConfigService configService, NewsDatabaseService db)
@@ -895,19 +937,16 @@ namespace KerkenezNews.Cli
             bool allowStartLlama = args.HasFlag("start-llama");
 
             using var llamaManager = allowStartLlama ? new LlamaServerManager() : null;
-            if (allowStartLlama && llamaManager != null && string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+            if (allowStartLlama && llamaManager != null &&
+                (effectiveSettings.IsKerkenezEngine ||
+                 string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase)))
             {
-                bool started = await llamaManager.StartAsync(
-                    effectiveSettings.LlamaModelPath,
-                    effectiveSettings.LlamaServerPort,
-                    effectiveSettings.LlamaGpuLayers,
-                    effectiveSettings.LlamaContextSize,
-                    logger: null,
-                    ct).ConfigureAwait(false);
+                bool started = await StartLocalLlamaIfNeededAsync(llamaManager, effectiveSettings, ct).ConfigureAwait(false);
                 if (!started)
                 {
-                    db.FailSummaryJob(article.Id, "Failed to start llama-server.");
-                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", "Failed to start llama-server with --start-llama.");
+                    string label = effectiveSettings.IsKerkenezEngine ? "Kerkenez Engine" : "llama-server";
+                    db.FailSummaryJob(article.Id, $"Failed to start {label}.");
+                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", $"Failed to start {label} with --start-llama.");
                 }
             }
 
@@ -1004,18 +1043,15 @@ namespace KerkenezNews.Cli
             bool fetchFull = args.HasFlag("fetch-full") || effectiveSettings.AutoFetchFullWebContent;
 
             using var llamaManager = allowStartLlama ? new LlamaServerManager() : null;
-            if (allowStartLlama && llamaManager != null && string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+            if (allowStartLlama && llamaManager != null &&
+                (effectiveSettings.IsKerkenezEngine ||
+                 string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase)))
             {
-                bool ready = await llamaManager.StartAsync(
-                    effectiveSettings.LlamaModelPath,
-                    effectiveSettings.LlamaServerPort,
-                    effectiveSettings.LlamaGpuLayers,
-                    effectiveSettings.LlamaContextSize,
-                    logger: null,
-                    ct).ConfigureAwait(false);
+                bool ready = await StartLocalLlamaIfNeededAsync(llamaManager, effectiveSettings, ct).ConfigureAwait(false);
                 if (!ready)
                 {
-                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", "Failed to start llama-server with --start-llama.");
+                    string label = effectiveSettings.IsKerkenezEngine ? "Kerkenez Engine" : "llama-server";
+                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", $"Failed to start {label} with --start-llama.");
                 }
             }
 
@@ -1112,18 +1148,15 @@ namespace KerkenezNews.Cli
 
             bool allowStartLlama = args.HasFlag("start-llama");
             using var llamaManager = allowStartLlama ? new LlamaServerManager() : null;
-            if (allowStartLlama && llamaManager != null && string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+            if (allowStartLlama && llamaManager != null &&
+                (effectiveSettings.IsKerkenezEngine ||
+                 string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase)))
             {
-                bool ready = await llamaManager.StartAsync(
-                    effectiveSettings.LlamaModelPath,
-                    effectiveSettings.LlamaServerPort,
-                    effectiveSettings.LlamaGpuLayers,
-                    effectiveSettings.LlamaContextSize,
-                    logger: null,
-                    ct).ConfigureAwait(false);
+                bool ready = await StartLocalLlamaIfNeededAsync(llamaManager, effectiveSettings, ct).ConfigureAwait(false);
                 if (!ready)
                 {
-                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", "Failed to start llama-server with --start-llama.");
+                    string label = effectiveSettings.IsKerkenezEngine ? "Kerkenez Engine" : "llama-server";
+                    return Fail(args, ExitLlmUnavailable, "llm_unavailable", $"Failed to start {label} with --start-llama.");
                 }
             }
 

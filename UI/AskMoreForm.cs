@@ -912,8 +912,21 @@ namespace KerkenezNews.UI
                 return;
             }
 
+            bool isKerkenezEngine = settings.IsKerkenezEngine;
             bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
-            if (isLlama)
+            if (isKerkenezEngine)
+            {
+                if (!SummarizationEngineInstallerService.GetStatus().IsInstalled)
+                {
+                    const string notInstalledMsg = "Kerkenez Engine is not installed. Go to Settings > AI Engine to install it.";
+                    _session.Turns[turnIndex].Answer = notInstalledMsg;
+                    _session.Turns[turnIndex].IsError = true;
+                    targetRtb.SetMarkdown(notInstalledMsg, articleLinks, scrollToEnd: false);
+                    FinishTurnUi(turnIndex, isSingleView, hasContent: true, wasStopped: false);
+                    return;
+                }
+            }
+            else if (isLlama)
             {
                 string? modelErr = null;
                 if (string.IsNullOrWhiteSpace(settings.LlamaModelPath))
@@ -979,7 +992,31 @@ namespace KerkenezNews.UI
                 await _inferenceSemaphore.WaitAsync(ct);
                 semaphoreAcquired = true;
 
-                if (isLlama && settings.AutoStartLlamaServer)
+                if (isKerkenezEngine)
+                {
+                    SetActiveStatus(isSingleView, Lang.T(StringKeys.AskMoreStartingModel));
+                    _statusUpdated?.Invoke($"Answering question on \"{_article.Title}\"...", Lang.T(StringKeys.StatusEngineReady));
+
+                    bool cpuOnly = string.Equals(settings.KerkenezEngineDevice, "Cpu", StringComparison.OrdinalIgnoreCase);
+                    bool serverStarted = await _llamaManager.StartFromBundleAsync(
+                        ConfigService.SummarizationEngineFolder,
+                        settings.KerkenezEnginePort,
+                        cpuOnly,
+                        logger: _logger,
+                        ct: ct);
+
+                    if (!serverStarted)
+                    {
+                        const string failMsg = "Could not start Kerkenez Engine. Please check Live Logs for details.";
+                        _session.Turns[turnIndex].Answer = failMsg;
+                        _session.Turns[turnIndex].IsError = true;
+                        targetRtb.SetMarkdown(failMsg, articleLinks, scrollToEnd: false);
+                        _statusUpdated?.Invoke(Lang.T(StringKeys.StatusModelLoadFailed), Lang.T(StringKeys.StatusVramFree));
+                        FinishTurnUi(turnIndex, isSingleView, hasContent: true, wasStopped: false);
+                        return;
+                    }
+                }
+                else if (isLlama && settings.AutoStartLlamaServer)
                 {
                     SetActiveStatus(isSingleView, Lang.T(StringKeys.AskMoreStartingModel));
                     _statusUpdated?.Invoke($"Answering question on \"{_article.Title}\"...", "In Use (GPU)");
@@ -1053,7 +1090,19 @@ namespace KerkenezNews.UI
                     }
                 }
 
-                if (isLlama && settings.AutoStartLlamaServer)
+                if (isKerkenezEngine)
+                {
+                    if (!settings.KerkenezEngineKeepInMemory && !_isBatchSummarizing())
+                    {
+                        _llamaManager.Stop(_logger);
+                        _statusUpdated?.Invoke(Lang.T(StringKeys.StatusReady), Lang.T(StringKeys.StatusEngineIdle));
+                    }
+                    else
+                    {
+                        _statusUpdated?.Invoke(Lang.T(StringKeys.StatusReady), Lang.T(StringKeys.StatusEngineReady));
+                    }
+                }
+                else if (isLlama && settings.AutoStartLlamaServer)
                 {
                     if (settings.InstantVramUnload && !_isBatchSummarizing())
                     {

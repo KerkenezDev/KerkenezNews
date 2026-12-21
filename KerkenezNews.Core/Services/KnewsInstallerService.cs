@@ -77,7 +77,7 @@ namespace KerkenezNews.Services
             string norm = NormalizeVersion(version);
             if (string.IsNullOrWhiteSpace(norm))
             {
-                norm = "1.1.0";
+                norm = "1.2.0";
             }
             return $"{ReleaseDownloadBaseUrl}/v{norm}/{assetFileName}";
         }
@@ -199,7 +199,7 @@ namespace KerkenezNews.Services
             CancellationToken ct = default)
         {
             string appVer = NormalizeVersion(ConfigService.GetCurrentVersion());
-            if (string.IsNullOrWhiteSpace(appVer)) appVer = "1.1.0";
+            if (string.IsNullOrWhiteSpace(appVer)) appVer = "1.2.0";
 
             string shaUrl = BuildReleaseAssetUrl(appVer, CliSha256FileName);
             string exeUrl = BuildReleaseAssetUrl(appVer, CliExeFileName);

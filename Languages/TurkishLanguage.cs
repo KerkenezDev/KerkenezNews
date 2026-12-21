@@ -163,14 +163,44 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.LogsCopy] = "Kopyala";
 
             // Settings View
-            Strings[StringKeys.SettingsSecLlm] = "Yapay Zekâ Motoru ve Yerel LLM";
-            Strings[StringKeys.SettingsBackend] = "Çıkarım Motoru:";
-            Strings[StringKeys.SettingsBackendLlama] = "llama.cpp (Yerel GGUF)";
-            Strings[StringKeys.SettingsBackendOllama] = "Ollama (Yerel REST)";
-            Strings[StringKeys.SettingsBackendCloud] = "Bulut API'leri (Gemini / OpenAI / Groq)";
-            Strings[StringKeys.SettingsBackendNoAi] = "YZ Kapalı (Klasik Mod)";
+            Strings[StringKeys.SettingsSecLlm] = "Yapay Zekâ Motoru ve LLM Arka Ucu";
+            Strings[StringKeys.SettingsBackend] = "Çıkarım Motoru Seçin:";
+            Strings[StringKeys.SettingsBackendKerkenez] = "⚡  Kerkenez Motoru";
+            Strings[StringKeys.SettingsBackendLlama] = "🦙  Yerel llama.cpp";
+            Strings[StringKeys.SettingsBackendOllama] = "🦙  Yerel Ollama";
+            Strings[StringKeys.SettingsBackendCloud] = "☁️  Bulut / Özel API";
+            Strings[StringKeys.SettingsBackendNoAi] = "🚫  YZ Kapalı (Devre Dışı)";
+            Strings[StringKeys.SettingsEngineInfo] = "Kerkenez Mail ile %LOCALAPPDATA%\\Programs\\Kerkenez\\SummarizationEngine klasöründe paylaşılan yerleşik yerel yapay zekâ motoru (Qwen3-1.7B IQ4_XS + optimize llama.cpp).";
+            Strings[StringKeys.SettingsEngineStatusNotInstalled] = "Durum: Kurulu değil  •  İndirmek için 'Motoru Kur'a tıklayın (~1.0 GB, SHA-256 doğrulamalı)";
+            Strings[StringKeys.SettingsEngineStatusInstalled] = "Durum: Kurulu (v{0}  •  Qwen3-1.7B IQ4_XS)";
+            Strings[StringKeys.SettingsEngineInstallBtn] = "Motoru Kur";
+            Strings[StringKeys.SettingsEngineCheckUpdateBtn] = "Motor Güncellemesini Denetle";
+            Strings[StringKeys.SettingsEngineUpdateBtn] = "Motoru Güncelle (v{0})";
+            Strings[StringKeys.SettingsEngineRunOn] = "Çalışma Modu:";
+            Strings[StringKeys.SettingsEngineDeviceGpu] = "GPU (Vulkan — Otomatik CPU Desteği)";
+            Strings[StringKeys.SettingsEngineDeviceCpu] = "Yalnızca CPU";
+            Strings[StringKeys.SettingsEngineKeepInMemory] = "Yüklendikten sonra modeli bellekte tut (işaretli değilse özetleme bitince hemen boşaltılır)";
+            Strings[StringKeys.SettingsEngineSummarizeAtLaunch] = "Başlangıçta haberleri özetle (açılışta akışlar yüklendikten sonra özetsiz haberleri otomatik özetler)";
+            Strings[StringKeys.SettingsEnginePort] = "Sunucu Portu:";
+            Strings[StringKeys.SettingsEnginePortHint] = "Varsayılan 18787 (Kerkenez Mail ile ortak; özelleştirilebilir).";
             Strings[StringKeys.SettingsWarnTitle] = "llama.cpp Sunucu Yapılandırması";
             Strings[StringKeys.SettingsWarnDesc] = "Yerel GGUF modellerini llama-server ile sıfır bulut aktarımıyla çalıştırır. PATH veya uygulama klasöründe llama-server.exe gerektirir.";
+            Strings[StringKeys.SettingsBatteryWarnTitle] = "⚡  YZ Kapalı Modunda Çalışıyor (Pil Tasarrufu Aktif)";
+            Strings[StringKeys.SettingsBatteryWarnDesc] = "Bu cihaz pille çalıştığı için yerel yapay zekâ özetleme geçici olarak askıya alındı. Aşağıdaki ayarlarınız kayıtlı kalır ve prize bağlandığında otomatik olarak devam eder.";
+            Strings[StringKeys.SettingsBatteryCheckTitle] = "Pille çalışırken yerel yapay zekâyı kapat (Otomatik YZ Kapalı Modu)";
+            Strings[StringKeys.SettingsNoAiNoticeHeader] = "🚫  YZ Kapalı Modu (Klasik Haber Okuyucu Modu)";
+            Strings[StringKeys.SettingsNoAiNoticeText] =
+                "Mod Bilgileri:\r\n" +
+                "• Sıfır YZ Yükü: Yerel LLM sunucuları, arka plan çıkarımı ve GPU/VRAM model yükleme tamamen devre dışıdır.\r\n" +
+                "• Tam Okuma Alanı: YZ Özeti kutusu gizlenir ve haber okuyucu alanı %100 yüksekliğe genişler.\r\n" +
+                "• Anında Okuma: Akışlar eşitlenir ve haberler özetleme beklemesi olmadan doğrudan açılır.\r\n\r\n" +
+                "Bu yapılandırmayı uygulamak ve kaydetmek için alttaki '💾 Ayarları Kaydet' düğmesine tıklayın.";
+            Strings[StringKeys.SettingsCloudShow] = "Göster";
+            Strings[StringKeys.SettingsCloudHide] = "Gizle";
+            Strings[StringKeys.SettingsTokenTip] = "💡 İpucu: Düşük sıcaklık (0.1 - 0.3) daha tutarlı ve nesnel haber özetleri üretir.";
+            Strings[StringKeys.SettingsUnlimitedChars] = "Sınırsız (Tam Metni Gönder)";
+            Strings[StringKeys.SettingsCharPreset14kDefault] = "14K (Varsayılan)";
+            Strings[StringKeys.SettingsCharPresetUnlimited] = "♾️ Sınırsız";
             Strings[StringKeys.SettingsModel] = "Model GGUF Dosya Yolu:";
             Strings[StringKeys.SettingsBrowse] = "Gözat...";
             Strings[StringKeys.SettingsLayers] = "GPU Katman Sayısı (ngl):";
@@ -201,8 +231,8 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsCharPresets] = "Hızlı Değerler:";
             Strings[StringKeys.SettingsBatchSummarizeSize] = "Toplu Özetleme (Bulut RPM Optimizasyonu):";
             Strings[StringKeys.SettingsBatchSummarizeTip] = "Bulut API'leri (Gemini, OpenAI vb.) için önerilir. Yüksek değerler, Gemini'nin 15 RPM ücretsiz sınırı gibi istek sınırlarını aşmak amacıyla tek bir istemde birden fazla haber gönderir; ancak her bir özetin arayüzde görünmesi tüm grup tamamlanana kadar daha uzun sürer.";
-            Strings[StringKeys.SettingsSecBattery] = "Güç ve Pil Yönetimi";
-            Strings[StringKeys.SettingsBatteryDesc] = "Dizüstü bilgisayar pille çalışırken bataryayı korumak için yerel yapay zekâyı otomatik olarak kapat.";
+            Strings[StringKeys.SettingsSecBattery] = "Pil Tasarrufu Modu";
+            Strings[StringKeys.SettingsBatteryDesc] = "Etkinleştirildiğinde, dizüstü bilgisayarınız pille çalışırken bataryayı korumak için otomatik olarak YZ Kapalı moduna geçer. Yapılandırılmış YZ arka ucunuz korunur ve prize takıldığında otomatik olarak devam eder.";
             Strings[StringKeys.SettingsBatteryActiveBadge] = "⚡ Pil Tasarrufu Aktif (Pille Çalışıyor - YZ Askıya Alındı)";
             Strings[StringKeys.SettingsBatteryAcBadge] = "🔌 Prize Takılı (AC Güç - Tam YZ Aktif)";
             Strings[StringKeys.SettingsTestLlm] = "YZ Bağlantısını Sına";
@@ -300,6 +330,10 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.StatusModelLoaded] = "Model Yüklü";
             Strings[StringKeys.StatusModelLoadFailed] = "Model yüklenemedi";
             Strings[StringKeys.StatusOnDemandVram] = "İstek Üzerine VRAM";
+            Strings[StringKeys.StatusEngineReady] = "Kerkenez Motoru Yüklü";
+            Strings[StringKeys.StatusEngineOnDemand] = "Kerkenez Motoru (İstek Üzerine)";
+            Strings[StringKeys.StatusEngineIdle] = "Kerkenez Motoru Hazır";
+            Strings[StringKeys.StatusEngineNotInstalled] = "Kerkenez Motoru (Kurulu Değil)";
             Strings[StringKeys.StatusOllamaActive] = "Ollama Aktif";
             Strings[StringKeys.StatusCloudActive] = "Bulut Aktif";
             Strings[StringKeys.StatusBatterySaverNoAi] = "Pil Tasarrufu (YZ Kapalı)";

@@ -20,6 +20,12 @@ namespace KerkenezNews.Services
             "Kerkenez",
             "bin");
 
+        public static readonly string SummarizationEngineFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs",
+            "Kerkenez",
+            "SummarizationEngine");
+
         public static string KnewsExePath => Path.Combine(SuiteCliBinFolder, "knews.exe");
 
         public static string AppDataFolder
@@ -99,7 +105,7 @@ namespace KerkenezNews.Services
             }
             catch { }
 
-            return "1.1.0";
+            return "1.2.0";
         }
 
         public ConfigService(string? dataDirectory = null)
@@ -163,7 +169,13 @@ namespace KerkenezNews.Services
         {
             if (s == null) return AppSettings.CreateDefault();
 
-            if (string.IsNullOrWhiteSpace(s.AiBackend)) s.AiBackend = "LlamaCpp";
+            if (string.IsNullOrWhiteSpace(s.AiBackend)) s.AiBackend = "KerkenezEngine";
+
+            if (s.KerkenezEnginePort <= 0 || s.KerkenezEnginePort > 65535)
+                s.KerkenezEnginePort = SummarizationEngineInstallerService.DefaultPort;
+            s.KerkenezEngineDevice = string.Equals(s.KerkenezEngineDevice, "Cpu", StringComparison.OrdinalIgnoreCase)
+                ? "Cpu"
+                : "Gpu";
 
             if (s.LlamaServerPort <= 0) s.LlamaServerPort = 8080;
             if (string.IsNullOrWhiteSpace(s.LlamaServerUrl)) s.LlamaServerUrl = $"http://127.0.0.1:{s.LlamaServerPort}/v1/chat/completions";
@@ -190,7 +202,7 @@ namespace KerkenezNews.Services
             if (s.ArticleRetentionDays <= 0) s.ArticleRetentionDays = 3;
             if (s.TelemetryRetentionDays < 7 || s.TelemetryRetentionDays > 3650) s.TelemetryRetentionDays = 365;
 
-            if (string.IsNullOrWhiteSpace(s.SystemPrompt) || s.SystemPrompt.Contains("Priority", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(s.SystemPrompt) || s.SystemPrompt.Contains("Priority:", StringComparison.OrdinalIgnoreCase))
             {
                 s.SystemPrompt = AppSettings.CreateDefault().SystemPrompt;
             }

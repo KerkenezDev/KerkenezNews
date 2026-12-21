@@ -129,7 +129,7 @@ COMMANDS:
 LLM & LLAMA-SERVER FLAGS:
   --endpoint <url>       Override OpenAI-compatible endpoint URL for this invocation
   --model <name>         Override model name for this invocation
-  --backend <name>       Override backend (LlamaCpp|Ollama|Cloud) for this invocation
+  --backend <name>       Override backend (KerkenezEngine|LlamaCpp|Ollama|Cloud) for this invocation
   --start-llama          OPT-IN: Allow knews / background worker to start llama-server.exe
   --llama-idle-seconds N Keep --start-llama server warm for N seconds after queue empties (default 0)
 

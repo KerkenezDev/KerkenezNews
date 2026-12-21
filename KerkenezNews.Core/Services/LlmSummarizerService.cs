@@ -27,6 +27,11 @@ namespace KerkenezNews.Services
     {
         private static readonly HttpClient HttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
 
+        // Matches KerkenezDev/summarization-engine configs/prompts/news_batch.system.txt
+        public const string DefaultBatchSystemPrompt =
+            "Summarize EACH numbered news article separately in 2-3 concise Markdown bullets (**bold** key facts/figures) followed by '**Impact:** <1 sentence strategic context>'.\r\n" +
+            "Separate each article with the exact marker '=== ARTICLE {N} ===' (1, 2, 3, ...). Output no greetings or extra headers.";
+
         public static string PrepareArticleBodyForSummary(string fullBody, int maxChars)
         {
             if (string.IsNullOrWhiteSpace(fullBody))
@@ -35,7 +40,61 @@ namespace KerkenezNews.Services
             if (maxChars <= 0 || fullBody.Length <= maxChars)
                 return fullBody;
 
-            return fullBody.Substring(0, maxChars) + "\r\n\r\n... [Remaining article content truncated for AI context length limit]";
+            const string middleMarker = "\r\n\r\n... [Middle article content truncated for AI context length limit] ...\r\n\r\n";
+
+            if (maxChars < 240)
+            {
+                return fullBody.Substring(0, maxChars).TrimEnd() + "\r\n\r\n... [Remaining article content truncated for AI context length limit]";
+            }
+
+            // Smart head + tail truncation (~70% head for lead/core facts, ~30% tail for conclusion/outlook)
+            int headBudget = (int)Math.Round(maxChars * 0.70);
+            int tailBudget = Math.Max(60, maxChars - headBudget);
+
+            int headEnd = FindCleanEndBoundary(fullBody, headBudget);
+            int tailStart = FindCleanStartBoundary(fullBody, fullBody.Length - tailBudget);
+
+            if (tailStart <= headEnd)
+            {
+                return fullBody;
+            }
+
+            string head = fullBody.Substring(0, headEnd).TrimEnd();
+            string tail = fullBody.Substring(tailStart).TrimStart();
+            return head + middleMarker + tail;
+        }
+
+        private static int FindCleanEndBoundary(string text, int maxEnd)
+        {
+            if (maxEnd >= text.Length) return text.Length;
+            int searchFloor = Math.Max(0, maxEnd - Math.Min(200, maxEnd / 5));
+
+            int paraIdx = text.LastIndexOf('\n', maxEnd - 1, maxEnd - searchFloor);
+            if (paraIdx > searchFloor) return paraIdx;
+
+            int sentenceIdx = text.LastIndexOf(". ", maxEnd - 1, maxEnd - searchFloor, StringComparison.Ordinal);
+            if (sentenceIdx > searchFloor) return sentenceIdx + 1;
+
+            int spaceIdx = text.LastIndexOf(' ', maxEnd - 1, maxEnd - searchFloor);
+            if (spaceIdx > searchFloor) return spaceIdx;
+
+            return maxEnd;
+        }
+
+        private static int FindCleanStartBoundary(string text, int minStart)
+        {
+            if (minStart <= 0) return 0;
+            int searchCeiling = Math.Min(text.Length - 1, minStart + Math.Min(200, (text.Length - minStart) / 5));
+            int count = searchCeiling - minStart;
+            if (count <= 0) return minStart;
+
+            int paraIdx = text.IndexOf('\n', minStart, count);
+            if (paraIdx >= minStart) return paraIdx + 1;
+
+            int spaceIdx = text.IndexOf(' ', minStart, count);
+            if (spaceIdx >= minStart) return spaceIdx + 1;
+
+            return minStart;
         }
 
         public async Task<string> SummarizeArticleAsync(
@@ -49,44 +108,36 @@ namespace KerkenezNews.Services
                 return string.Empty;
             }
 
-            bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
-            if (isLlama && !fastFailOnConnectionRefused)
+            if (!fastFailOnConnectionRefused && !ValidateLocalBackendReady(settings, out string localErr))
             {
-                if (string.IsNullOrWhiteSpace(settings.LlamaModelPath))
-                {
-                    return "No GGUF model selected. Go to Settings > AI Backend to select a model.";
-                }
-
-                if (!File.Exists(settings.LlamaModelPath))
-                {
-                    string fileName = Path.GetFileName(settings.LlamaModelPath);
-                    return string.IsNullOrWhiteSpace(fileName)
-                        ? "Model file not found. Please verify the GGUF model path in Settings."
-                        : $"Model file not found ({fileName}). Please verify the GGUF model path in Settings.";
-                }
+                return localErr;
             }
 
             string articleContentForLlm = PrepareArticleBodyForSummary(article.ContentClean, settings.MaxSummaryArticleChars);
-            string systemPrompt = settings.SystemPrompt;
-
-            const string promptInstructions =
-                "Summarize the article above in 2-3 concise Markdown bullet points highlighting key facts, figures, and developments (use **bold** for key figures or terms where helpful), followed by 1 sentence explaining the strategic impact or broader context.\r\n" +
-                "Do NOT prepend 'Summary:' or write any headers, greetings, or scratchpad commentary. Start immediately with the first bullet point:\r\n" +
-                "- <Takeaway 1>\r\n" +
-                "- <Takeaway 2>\r\n\r\n" +
-                "**Impact:** <Strategic context>";
+            string systemPrompt = !string.IsNullOrWhiteSpace(settings.SystemPrompt)
+                ? settings.SystemPrompt
+                : AppSettings.CreateDefault().SystemPrompt;
 
             var userContent = $"Headline: {article.Title}\r\n" +
                               $"Source: {article.FeedName}\r\n" +
                               $"Published: {article.PublishedUtc:yyyy-MM-dd HH:mm UTC}\r\n" +
-                              $"Article Content:\r\n{articleContentForLlm}\r\n\r\n" +
-                              promptInstructions;
+                              $"Article Content:\r\n{articleContentForLlm}";
 
             string endpointUrl = settings.GetEffectiveEndpointUrl();
             string modelName = settings.GetEffectiveModelName();
             string? apiKey = settings.GetEffectiveApiKey();
 
-            int tokenBudget = settings.MaxTokens > 0 ? settings.MaxTokens : 350;
+            double temperature;
+            int tokenBudget;
+            if (settings.IsKerkenezEngine)
+            {
+                (temperature, tokenBudget) = SummarizationEngineInstallerService.GetRecommendedSampling("news_summary", 0.2, 320);
+            }
+            else
+            {
+                temperature = settings.Temperature;
+                tokenBudget = settings.MaxTokens > 0 ? settings.MaxTokens : 350;
+            }
 
             var requestBody = new
             {
@@ -96,7 +147,7 @@ namespace KerkenezNews.Services
                     new { role = "system", content = systemPrompt },
                     new { role = "user", content = userContent }
                 },
-                temperature = settings.Temperature,
+                temperature,
                 max_tokens = tokenBudget,
                 stream = false
             };
@@ -218,27 +269,18 @@ namespace KerkenezNews.Services
                 return;
             }
 
-            bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
-            if (isLlama)
+            if (!ValidateLocalBackendReady(settings, out string localErr))
             {
-                if (string.IsNullOrWhiteSpace(settings.LlamaModelPath) || !File.Exists(settings.LlamaModelPath))
+                foreach (var a in articles)
                 {
-                    foreach (var a in articles)
-                    {
-                        a.Summary = "Model file not found. Please verify the GGUF model path in Settings.";
-                    }
-                    return;
+                    a.Summary = localErr;
                 }
+                return;
             }
 
-            string systemPrompt = settings.SystemPrompt;
+            string systemPrompt = DefaultBatchSystemPrompt;
 
             var sbUser = new StringBuilder();
-            sbUser.AppendLine($"You are given {articles.Count} news articles to summarize in batch.");
-            sbUser.AppendLine("Instructions:");
-            sbUser.AppendLine("1. Process EACH article separately and concisely in 2-3 bullet points + 1 strategic impact sentence.");
-            sbUser.AppendLine("2. Clearly separate each article with the exact marker '=== ARTICLE {N} ===' where {N} is 1, 2, 3, etc.\r\n");
-
             for (int i = 0; i < articles.Count; i++)
             {
                 var a = articles[i];
@@ -250,21 +292,25 @@ namespace KerkenezNews.Services
                 sbUser.AppendLine($"Article Content:\r\n{cleanBody}\r\n");
             }
 
-            sbUser.AppendLine("Format your output strictly as follows for each article (using clean Markdown):\r\n" +
-                              "=== ARTICLE 1 ===\r\n" +
-                              "- <Takeaway 1>\r\n" +
-                              "- <Takeaway 2>\r\n\r\n" +
-                              "**Impact:** <Strategic context>\r\n\r\n" +
-                              "=== ARTICLE 2 ===\r\n" +
-                              "...");
-
             string endpointUrl = settings.GetEffectiveEndpointUrl();
             string modelName = settings.GetEffectiveModelName();
             string? apiKey = settings.GetEffectiveApiKey();
 
             // Multiply max tokens per article in the batch
-            int perArticleTokens = settings.MaxTokens > 0 ? settings.MaxTokens : 350;
-            int tokenBudget = perArticleTokens * articles.Count;
+            double temperature;
+            int tokenBudget;
+            if (settings.IsKerkenezEngine)
+            {
+                var (recTemp, recTokens) = SummarizationEngineInstallerService.GetRecommendedSampling("news_batch", 0.2, 768);
+                temperature = recTemp;
+                tokenBudget = Math.Max(recTokens, 320 * articles.Count);
+            }
+            else
+            {
+                temperature = settings.Temperature;
+                int perArticleTokens = settings.MaxTokens > 0 ? settings.MaxTokens : 350;
+                tokenBudget = perArticleTokens * articles.Count;
+            }
 
             var requestBody = new
             {
@@ -274,7 +320,7 @@ namespace KerkenezNews.Services
                     new { role = "system", content = systemPrompt },
                     new { role = "user", content = sbUser.ToString() }
                 },
-                temperature = settings.Temperature,
+                temperature,
                 max_tokens = tokenBudget,
                 stream = false
             };
@@ -425,7 +471,8 @@ namespace KerkenezNews.Services
         {
             if (string.IsNullOrWhiteSpace(rawLlmOutput)) return "(No summary)";
 
-            string text = rawLlmOutput.Trim();
+            string text = StripThinkingTags(rawLlmOutput).Trim();
+            if (string.IsNullOrWhiteSpace(text)) return "(No summary)";
 
             // 1. Remove any Category line
             text = Regex.Replace(text, @"(?im)^\s*(?:\*{1,2})?(?:Category|Kategori)(?:\*{1,2})?\s*:\s*[^\r\n]*\r?\n?", "");
@@ -479,7 +526,8 @@ namespace KerkenezNews.Services
                    t.StartsWith("(Summarization", StringComparison.OrdinalIgnoreCase) ||
                    t.StartsWith("(No summary", StringComparison.OrdinalIgnoreCase) ||
                    t.StartsWith("Model file not found", StringComparison.OrdinalIgnoreCase) ||
-                   t.StartsWith("No GGUF model", StringComparison.OrdinalIgnoreCase);
+                   t.StartsWith("No GGUF model", StringComparison.OrdinalIgnoreCase) ||
+                   t.StartsWith("Kerkenez Engine is not installed", StringComparison.OrdinalIgnoreCase);
         }
 
         public static string StripMarkdownToPlainText(string? markdown)
@@ -567,9 +615,20 @@ namespace KerkenezNews.Services
             }
         }
 
-        private static bool ValidateLlamaModelPath(AppSettings settings, out string errorMessage)
+        private static bool ValidateLocalBackendReady(AppSettings settings, out string errorMessage)
         {
             errorMessage = string.Empty;
+            if (settings.IsKerkenezEngine)
+            {
+                var status = SummarizationEngineInstallerService.GetStatus();
+                if (!status.IsInstalled)
+                {
+                    errorMessage = "Kerkenez Engine is not installed. Go to Settings > AI Engine to install it.";
+                    return false;
+                }
+                return true;
+            }
+
             if (!string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -828,7 +887,7 @@ namespace KerkenezNews.Services
                 return new AskMoreStreamResult { Success = false, Content = string.Empty };
             }
 
-            if (!fastFailOnConnectionRefused && !ValidateLlamaModelPath(settings, out string modelError))
+            if (!fastFailOnConnectionRefused && !ValidateLocalBackendReady(settings, out string modelError))
             {
                 return new AskMoreStreamResult { Success = false, Content = modelError };
             }
@@ -862,14 +921,23 @@ namespace KerkenezNews.Services
                 }
             }
 
-            // Keep temperature minimal (0.0) so answers stay strictly grounded in the article
-            const double minimalTemp = 0.0;
-            int tokenBudget = Math.Max(settings.MaxTokens > 0 ? settings.MaxTokens : 350, 1024);
+            double askTemp;
+            int tokenBudget;
+            if (settings.IsKerkenezEngine)
+            {
+                (askTemp, tokenBudget) = SummarizationEngineInstallerService.GetRecommendedSampling("ask_more", 0.0, 1024);
+            }
+            else
+            {
+                // Keep temperature minimal (0.0) so answers stay strictly grounded in the article
+                askTemp = 0.0;
+                tokenBudget = Math.Max(settings.MaxTokens > 0 ? settings.MaxTokens : 350, 1024);
+            }
 
             return await SendStreamingChatCompletionAsync(
                 settings,
                 messages.ToArray(),
-                minimalTemp,
+                askTemp,
                 tokenBudget,
                 onVisibleTextUpdated,
                 ct,
@@ -908,7 +976,9 @@ namespace KerkenezNews.Services
             CancellationToken ct,
             bool fastFailOnConnectionRefused = false)
         {
-            bool isLlama = string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
+            bool isLocalLlama = settings.IsKerkenezEngine ||
+                                string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
+            string serverLabel = settings.IsKerkenezEngine ? "Kerkenez Engine" : "llama-server";
             string endpointUrl = settings.GetEffectiveEndpointUrl();
             string modelName = settings.GetEffectiveModelName();
             string? apiKey = settings.GetEffectiveApiKey();
@@ -965,8 +1035,8 @@ namespace KerkenezNews.Services
                         }
 
                         string cleanError = ParseErrorMessage(errorText, response.StatusCode);
-                        string msg = isLlama
-                            ? $"llama-server returned an error: {cleanError}"
+                        string msg = isLocalLlama
+                            ? $"{serverLabel} returned an error: {cleanError}"
                             : $"AI service error: {cleanError}";
                         return new AskMoreStreamResult { Success = false, Content = msg };
                     }
@@ -984,7 +1054,7 @@ namespace KerkenezNews.Services
                         };
                     }
 
-                    if (isLlama)
+                    if (isLocalLlama)
                     {
                         bool isProcessRunning = false;
                         try
@@ -995,7 +1065,7 @@ namespace KerkenezNews.Services
 
                         if (!isProcessRunning)
                         {
-                            return new AskMoreStreamResult { Success = false, Content = "llama-server is not running or failed to start. Check Live Logs for details." };
+                            return new AskMoreStreamResult { Success = false, Content = $"{serverLabel} is not running or failed to start. Check Live Logs for details." };
                         }
 
                         if (attempt < maxRetries - 1 && isConnectionRefused)
@@ -1004,7 +1074,7 @@ namespace KerkenezNews.Services
                             continue;
                         }
 
-                        return new AskMoreStreamResult { Success = false, Content = "llama-server is not responding. Check Live Logs for details." };
+                        return new AskMoreStreamResult { Success = false, Content = $"{serverLabel} is not responding. Check Live Logs for details." };
                     }
                     else
                     {
@@ -1024,15 +1094,15 @@ namespace KerkenezNews.Services
                 }
                 catch (Exception ex)
                 {
-                    string msg = isLlama
-                        ? $"llama-server error: {ex.Message}"
+                    string msg = isLocalLlama
+                        ? $"{serverLabel} error: {ex.Message}"
                         : $"Could not generate response: {ex.Message}";
                     return new AskMoreStreamResult { Success = false, Content = msg };
                 }
             }
 
-            string timeoutMsg = isLlama
-                ? "llama-server took too long to become ready. Check Live Logs for details."
+            string timeoutMsg = isLocalLlama
+                ? $"{serverLabel} took too long to become ready. Check Live Logs for details."
                 : "AI service took too long to respond. Please try again.";
             return new AskMoreStreamResult { Success = false, Content = timeoutMsg };
         }

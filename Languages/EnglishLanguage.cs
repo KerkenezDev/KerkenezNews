@@ -163,14 +163,44 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.LogsCopy] = "Copy Logs";
 
             // Settings View
-            Strings[StringKeys.SettingsSecLlm] = "AI Backend and Local LLM";
-            Strings[StringKeys.SettingsBackend] = "Inference Engine:";
-            Strings[StringKeys.SettingsBackendLlama] = "llama.cpp (Local GGUF)";
-            Strings[StringKeys.SettingsBackendOllama] = "Ollama (Local REST)";
-            Strings[StringKeys.SettingsBackendCloud] = "Cloud APIs (Gemini / OpenAI / Groq)";
-            Strings[StringKeys.SettingsBackendNoAi] = "No AI (Disabled / Classic)";
+            Strings[StringKeys.SettingsSecLlm] = "AI Engine & LLM Backend";
+            Strings[StringKeys.SettingsBackend] = "Select Inference Backend:";
+            Strings[StringKeys.SettingsBackendKerkenez] = "⚡  Kerkenez Engine";
+            Strings[StringKeys.SettingsBackendLlama] = "🦙  Local llama.cpp";
+            Strings[StringKeys.SettingsBackendOllama] = "🦙  Local Ollama";
+            Strings[StringKeys.SettingsBackendCloud] = "☁️  Cloud / Custom API";
+            Strings[StringKeys.SettingsBackendNoAi] = "🚫  No AI (Disabled)";
+            Strings[StringKeys.SettingsEngineInfo] = "Built-in local AI engine (Qwen3-1.7B IQ4_XS + stripped llama.cpp) shared with Kerkenez Mail in %LOCALAPPDATA%\\Programs\\Kerkenez\\SummarizationEngine.";
+            Strings[StringKeys.SettingsEngineStatusNotInstalled] = "Status: Not installed  •  Click 'Install Engine' to download (~1.0 GB, SHA-256 verified)";
+            Strings[StringKeys.SettingsEngineStatusInstalled] = "Status: Installed (v{0}  •  Qwen3-1.7B IQ4_XS)";
+            Strings[StringKeys.SettingsEngineInstallBtn] = "Install Engine";
+            Strings[StringKeys.SettingsEngineCheckUpdateBtn] = "Check for Engine Update";
+            Strings[StringKeys.SettingsEngineUpdateBtn] = "Update Engine (v{0})";
+            Strings[StringKeys.SettingsEngineRunOn] = "Run On:";
+            Strings[StringKeys.SettingsEngineDeviceGpu] = "GPU (Vulkan — Auto CPU Fallback)";
+            Strings[StringKeys.SettingsEngineDeviceCpu] = "CPU Only";
+            Strings[StringKeys.SettingsEngineKeepInMemory] = "Keep model in memory after loaded (unchecked = unload immediately after summarization finishes)";
+            Strings[StringKeys.SettingsEngineSummarizeAtLaunch] = "Summarize articles at launch (automatically summarizes unsummarized articles after startup feeds load)";
+            Strings[StringKeys.SettingsEnginePort] = "Server Port:";
+            Strings[StringKeys.SettingsEnginePortHint] = "Default 18787 (shared with Kerkenez Mail; customizable).";
             Strings[StringKeys.SettingsWarnTitle] = "llama.cpp Server Configuration";
             Strings[StringKeys.SettingsWarnDesc] = "Runs local GGUF models via llama-server with zero cloud transmission. Requires llama-server.exe in PATH or application directory.";
+            Strings[StringKeys.SettingsBatteryWarnTitle] = "⚡  Running in No AI Mode (Battery Saver Active)";
+            Strings[StringKeys.SettingsBatteryWarnDesc] = "Local AI summarization is temporarily suspended because this device is running on battery power. Your configured settings below remain saved and will automatically resume when plugged into AC power.";
+            Strings[StringKeys.SettingsBatteryCheckTitle] = "Disable local AI when on battery power (Auto No AI Mode)";
+            Strings[StringKeys.SettingsNoAiNoticeHeader] = "🚫  No AI Mode (Classic News Reader Mode)";
+            Strings[StringKeys.SettingsNoAiNoticeText] =
+                "Mode Information:\r\n" +
+                "• Zero AI Overhead: Local LLM servers, background inference, and GPU/VRAM model loading are completely disabled.\r\n" +
+                "• Full Reading Pane: The AI Summary box is hidden, allowing the article viewer to expand to 100% height.\r\n" +
+                "• Instant Browsing: Feeds sync and articles open directly without summarization delays.\r\n\r\n" +
+                "Click '💾 Save Settings' at the bottom to apply and save this configuration.";
+            Strings[StringKeys.SettingsCloudShow] = "Show";
+            Strings[StringKeys.SettingsCloudHide] = "Hide";
+            Strings[StringKeys.SettingsTokenTip] = "💡 Tip: Lower temperature (0.1 - 0.3) produces consistent, objective news summaries.";
+            Strings[StringKeys.SettingsUnlimitedChars] = "Unlimited (Send Full Article)";
+            Strings[StringKeys.SettingsCharPreset14kDefault] = "14K (Default)";
+            Strings[StringKeys.SettingsCharPresetUnlimited] = "♾️ Unlimited";
             Strings[StringKeys.SettingsModel] = "Model GGUF File Path:";
             Strings[StringKeys.SettingsBrowse] = "Browse...";
             Strings[StringKeys.SettingsLayers] = "GPU Offload Layers (ngl):";
@@ -201,8 +231,8 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsCharPresets] = "Quick Presets:";
             Strings[StringKeys.SettingsBatchSummarizeSize] = "Batch Summarize (Cloud RPM Optimization):";
             Strings[StringKeys.SettingsBatchSummarizeTip] = "Recommended for Cloud APIs (e.g. Gemini, OpenAI). Higher batch sizes send multiple articles in a single prompt to bypass Cloud RPM limits (such as Gemini's 15 RPM free-tier cap), but individual summaries will appear in the UI only once the entire batch completes.";
-            Strings[StringKeys.SettingsSecBattery] = "Power and Battery Management";
-            Strings[StringKeys.SettingsBatteryDesc] = "Automatically shut down local LLM and switch to No-AI mode when laptop runs on battery power to conserve battery.";
+            Strings[StringKeys.SettingsSecBattery] = "Battery Saver Mode";
+            Strings[StringKeys.SettingsBatteryDesc] = "When enabled, Kerkenez News automatically switches to No AI mode whenever your laptop is running on battery power to conserve battery life. Your configured AI backend is preserved and will resume when connected to AC power.";
             Strings[StringKeys.SettingsBatteryActiveBadge] = "⚡ Battery Saver Active (Running on Battery - AI Suspended)";
             Strings[StringKeys.SettingsBatteryAcBadge] = "🔌 Plugged In (AC Power - Full AI Enabled)";
             Strings[StringKeys.SettingsTestLlm] = "Test LLM Connection";
@@ -300,6 +330,10 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.StatusModelLoaded] = "Model Loaded";
             Strings[StringKeys.StatusModelLoadFailed] = "Model could not be loaded";
             Strings[StringKeys.StatusOnDemandVram] = "On-Demand VRAM";
+            Strings[StringKeys.StatusEngineReady] = "Kerkenez Engine Loaded";
+            Strings[StringKeys.StatusEngineOnDemand] = "Kerkenez Engine (On-Demand)";
+            Strings[StringKeys.StatusEngineIdle] = "Kerkenez Engine Ready";
+            Strings[StringKeys.StatusEngineNotInstalled] = "Kerkenez Engine (Not Installed)";
             Strings[StringKeys.StatusOllamaActive] = "Ollama Active";
             Strings[StringKeys.StatusCloudActive] = "Cloud Active";
             Strings[StringKeys.StatusBatterySaverNoAi] = "Battery Saver (No AI)";

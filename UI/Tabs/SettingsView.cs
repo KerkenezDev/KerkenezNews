@@ -20,6 +20,8 @@ namespace KerkenezNews.UI.Tabs
         public event Action? SettingsSaved;
 
         private Label _lblSecLlm = null!;
+        private Label _lblBackend = null!;
+        private Label _lblSecBattery = null!;
         private Label _lblSecFeeds = null!;
         private Label _lblSecLang = null!;
         private Label _lblSecUi = null!;
@@ -28,26 +30,63 @@ namespace KerkenezNews.UI.Tabs
         private Label _lblAskMorePromptDesc = null!;
 
         private FlowLayoutPanel _mainFlow = null!;
+        private FlowLayoutPanel _cardLlm = null!;
+        private FlowLayoutPanel _cardBattery = null!;
 
         // AI Backend Selection & Containers
+        private FlowLayoutPanel _barBackendOptions = null!;
+        private Button _btnBackendKerkenez = null!;
         private Button _btnBackendLlama = null!;
         private Button _btnBackendOllama = null!;
         private Button _btnBackendCloud = null!;
         private Button _btnBackendNoAi = null!;
+        private Panel _pnlBatteryActiveWarning = null!;
+        private Label _lblWarnTitle = null!;
+        private Label _lblWarnDesc = null!;
+        private FlowLayoutPanel _pnlKerkenezEngineContainer = null!;
         private FlowLayoutPanel _pnlLlamaContainer = null!;
         private FlowLayoutPanel _pnlOllamaContainer = null!;
         private FlowLayoutPanel _pnlCloudContainer = null!;
         private FlowLayoutPanel _pnlNoAiContainer = null!;
+        private Panel _pnlNoAiNoticeBox = null!;
+        private Label _lblNoticeHeader = null!;
+        private Label _lblNoticeText = null!;
         private FlowLayoutPanel _pnlGlobalParams = null!;
+        private FlowLayoutPanel _pnlTempTokensContainer = null!;
+        private FlowLayoutPanel _pnlBatchContainer = null!;
+        private FlowLayoutPanel _pnlArticleLengthContainer = null!;
+        private FlowLayoutPanel _rowTestLlm = null!;
 
-        // Battery Saver (Reserved for Local LLMs)
-        private FlowLayoutPanel _pnlBattery = null!;
+        // 0. Kerkenez Engine controls
+        private Label _lblEngineInfo = null!;
+        private Label _lblEngineStatus = null!;
+        private Button _btnEngineInstall = null!;
+        private Button _btnEngineCheckUpdate = null!;
+        private Button _btnEngineUpdate = null!;
+        private Label _lblEngineActionResult = null!;
+        private Label _lblEngineRunOn = null!;
+        private ComboBox _cboEngineDevice = null!;
+        private CheckBox _chkEngineKeepInMemory = null!;
+        private CheckBox _chkAutoSummarizeAtLaunch = null!;
+        private Label _lblEnginePort = null!;
+        private NumericUpDown _numEnginePort = null!;
+        private Label _lblEnginePortHint = null!;
+        private bool _isEngineBusy = false;
+        private string? _availableEngineUpdateVersion = null;
+
+        // Battery Saver (Dedicated Card)
         private CheckBox _chkDisableAiOnBattery = null!;
+        private Label _lblBatteryDesc = null!;
         private Label _lblBatteryStatusBadge = null!;
 
         // llama.cpp controls
+        private Label _lblModel = null!;
+        private TableLayoutPanel _rowModel = null!;
         private TextBox _txtModelPath = null!;
         private Button _btnBrowseModel = null!;
+        private Label _lblLayers = null!;
+        private Label _lblPort = null!;
+        private Label _lblContextSize = null!;
         private NumericUpDown _numPort = null!;
         private NumericUpDown _numGpuLayers = null!;
         private NumericUpDown _numContextSize = null!;
@@ -57,10 +96,19 @@ namespace KerkenezNews.UI.Tabs
         private CheckBox _chkKeepModelInVram = null!;
 
         // Ollama controls
+        private Label _lblOllamaInfo = null!;
+        private Label _lblOllamaUrl = null!;
+        private Label _lblOllamaModel = null!;
+        private Label _lblOllamaSuggestions = null!;
         private TextBox _txtOllamaUrl = null!;
         private TextBox _txtOllamaModel = null!;
 
         // Cloud controls
+        private Label _lblPreset = null!;
+        private Label _lblCloudUrl = null!;
+        private Label _lblApiKey = null!;
+        private Label _lblCloudModel = null!;
+        private TableLayoutPanel _rowApiKey = null!;
         private ComboBox _cboCloudPreset = null!;
         private bool _isPopulatingPreset = false;
         private TextBox _txtCloudUrl = null!;
@@ -70,10 +118,20 @@ namespace KerkenezNews.UI.Tabs
         private bool _isApiKeyVisible = false;
 
         // Global LLM controls
+        private Label _lblTemp = null!;
+        private Label _lblTempDesc = null!;
+        private Label _lblTokens = null!;
+        private Label _lblTokensDesc = null!;
+        private Label _lblTokenTip = null!;
         private NumericUpDown _numTemperature = null!;
         private NumericUpDown _numMaxTokens = null!;
+        private Label _lblSummaryCharsHeader = null!;
+        private Label _lblSummaryCharsDesc = null!;
+        private Label _lblCharPresets = null!;
         private NumericUpDown _numMaxSummaryChars = null!;
         private CheckBox _chkUnlimitedArticleChars = null!;
+        private Button _btnCharPreset14k = null!;
+        private Button _btnCharPresetInf = null!;
         private CheckBox _chkAutoSummarizeOnOpen = null!;
         private Label _lblBatchSummarize = null!;
         private NumericUpDown _numBatchSummarizeSize = null!;
@@ -150,7 +208,7 @@ namespace KerkenezNews.UI.Tabs
         private Button _btnSave = null!;
         private Button _btnReset = null!;
 
-        private string _selectedAiBackend = "LlamaCpp";
+        private string _selectedAiBackend = "KerkenezEngine";
 
         private readonly LlamaServerManager? _llamaManager;
         private readonly TelemetryService? _telemetryService;
@@ -206,99 +264,340 @@ namespace KerkenezNews.UI.Tabs
 
             _currentCardW = Math.Max((int)(500 * scale), Math.Min((int)(760 * scale), scrollPanel.ClientSize.Width - (int)(32 * scale)));
             int cardW = _currentCardW;
+            int innerW = cardW - (int)(32 * scale);
 
             // ==========================================
-            // SECTION 1: AI BACKEND & LOCAL LLM
+            // SECTION 1: AI ENGINE & LLM BACKEND
             // ==========================================
-            var cardLlm = CreateCardPanel(cardW, scale);
-            _lblSecLlm = CreateSectionHeader("🤖 " + Lang.T(StringKeys.SettingsSecLlm), scale);
-            cardLlm.Controls.Add(_lblSecLlm);
+            _cardLlm = CreateCardPanel(cardW, scale);
+            _lblSecLlm = CreateSectionHeader("🤖  " + Lang.T(StringKeys.SettingsSecLlm), scale);
+            _cardLlm.Controls.Add(_lblSecLlm);
 
-            // Backend Selector Pills
-            var barBackendOptions = new FlowLayoutPanel
+            _lblBackend = new Label
             {
-                AutoSize = true,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, (int)(12 * scale))
-            };
-
-            _btnBackendLlama = CreatePillButton(Lang.T(StringKeys.SettingsBackendLlama), scale);
-            _btnBackendLlama.Click += (s, e) => SelectBackend("LlamaCpp");
-
-            _btnBackendOllama = CreatePillButton(Lang.T(StringKeys.SettingsBackendOllama), scale);
-            _btnBackendOllama.Click += (s, e) => SelectBackend("Ollama");
-
-            _btnBackendCloud = CreatePillButton(Lang.T(StringKeys.SettingsBackendCloud), scale);
-            _btnBackendCloud.Click += (s, e) => SelectBackend("Cloud");
-
-            _btnBackendNoAi = CreatePillButton(Lang.T(StringKeys.SettingsBackendNoAi), scale);
-            _btnBackendNoAi.Click += (s, e) => SelectBackend("None");
-
-            barBackendOptions.Controls.Add(_btnBackendLlama);
-            barBackendOptions.Controls.Add(_btnBackendOllama);
-            barBackendOptions.Controls.Add(_btnBackendCloud);
-            barBackendOptions.Controls.Add(_btnBackendNoAi);
-            cardLlm.Controls.Add(barBackendOptions);
-
-            // Battery Saver Panel (Reserved for local LLMs)
-            _pnlBattery = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Margin = new Padding(0, 0, 0, (int)(12 * scale))
-            };
-            _chkDisableAiOnBattery = new CheckBox
-            {
-                Text = Lang.T(StringKeys.SettingsBatteryDesc),
-                AutoSize = true,
-                Margin = new Padding(0, (int)(4 * scale), (int)(12 * scale), 0)
-            };
-            _lblBatteryStatusBadge = new Label
-            {
+                Text = Lang.T(StringKeys.SettingsBackend),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Margin = new Padding(0, (int)(5 * scale), 0, 0)
+                ForeColor = Color.FromArgb(40, 40, 40),
+                Margin = new Padding(0, 0, 0, (int)(6 * scale)),
+                UseMnemonic = false
             };
-            UpdateBatteryNotice();
-            _pnlBattery.Controls.Add(_chkDisableAiOnBattery);
-            _pnlBattery.Controls.Add(_lblBatteryStatusBadge);
-            cardLlm.Controls.Add(_pnlBattery);
+            _cardLlm.Controls.Add(_lblBackend);
 
-            // --- 1.1 llama.cpp Container ---
-            _pnlLlamaContainer = new FlowLayoutPanel
+            // 5 Flat Pill Backend Option Buttons (Mail style, wrapping cleanly)
+            _barBackendOptions = new FlowLayoutPanel
             {
+                Width = innerW,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Padding = new Padding(0, (int)(2 * scale), 0, (int)(6 * scale)),
+                Margin = new Padding(0, 0, 0, (int)(10 * scale))
+            };
+
+            _btnBackendKerkenez = CreateBackendOptionButton(Lang.T(StringKeys.SettingsBackendKerkenez), "KerkenezEngine", scale);
+            _btnBackendLlama = CreateBackendOptionButton(Lang.T(StringKeys.SettingsBackendLlama), "LlamaCpp", scale);
+            _btnBackendOllama = CreateBackendOptionButton(Lang.T(StringKeys.SettingsBackendOllama), "Ollama", scale);
+            _btnBackendCloud = CreateBackendOptionButton(Lang.T(StringKeys.SettingsBackendCloud), "Cloud", scale);
+            _btnBackendNoAi = CreateBackendOptionButton(Lang.T(StringKeys.SettingsBackendNoAi), "None", scale);
+
+            _barBackendOptions.Controls.Add(_btnBackendKerkenez);
+            _barBackendOptions.Controls.Add(_btnBackendLlama);
+            _barBackendOptions.Controls.Add(_btnBackendOllama);
+            _barBackendOptions.Controls.Add(_btnBackendCloud);
+            _barBackendOptions.Controls.Add(_btnBackendNoAi);
+            _cardLlm.Controls.Add(_barBackendOptions);
+
+            // Amber Battery Saver Active Warning Banner (matching Mail)
+            _pnlBatteryActiveWarning = new Panel
+            {
+                Width = innerW,
+                Height = (int)(84 * scale),
+                BackColor = Color.FromArgb(254, 249, 231),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(12 * scale)),
+                Visible = false
+            };
+            _pnlBatteryActiveWarning.Paint += (s, e) =>
+            {
+                using var pen = new Pen(Color.FromArgb(245, 190, 80), 1);
+                e.Graphics.DrawRectangle(pen, 0, 0, _pnlBatteryActiveWarning.Width - 1, _pnlBatteryActiveWarning.Height - 1);
+            };
+
+            _lblWarnTitle = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsBatteryWarnTitle),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(145, 95, 0),
+                Location = new Point((int)(14 * scale), (int)(10 * scale)),
+                AutoSize = true,
+                UseMnemonic = false
+            };
+
+            _lblWarnDesc = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsBatteryWarnDesc),
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(115, 75, 0),
+                Location = new Point((int)(14 * scale), (int)(30 * scale)),
+                AutoSize = true,
+                MaximumSize = new Size(Math.Max(200, innerW - (int)(28 * scale)), 0),
+                UseMnemonic = false
+            };
+
+            _pnlBatteryActiveWarning.Controls.Add(_lblWarnTitle);
+            _pnlBatteryActiveWarning.Controls.Add(_lblWarnDesc);
+            _lblWarnDesc.SizeChanged += (s, e) => AdjustBatteryWarningHeight();
+            _pnlBatteryActiveWarning.VisibleChanged += (s, e) => AdjustBatteryWarningHeight();
+            AdjustBatteryWarningHeight();
+            _cardLlm.Controls.Add(_pnlBatteryActiveWarning);
+
+            // --- 1.0 Kerkenez Summarization Engine Container (Default) ---
+            _pnlKerkenezEngineContainer = new FlowLayoutPanel
+            {
+                Width = innerW,
                 FlowDirection = FlowDirection.TopDown,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
-                Margin = new Padding(0)
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
             };
 
-            _pnlLlamaContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsModel), scale));
-            var rowModel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            _txtModelPath = new TextBox { Width = (int)(440 * scale), Font = new Font("Segoe UI", 9F) };
-            _btnBrowseModel = new Button { Text = Lang.T(StringKeys.SettingsBrowse), AutoSize = true, FlatStyle = FlatStyle.System, Cursor = Cursors.Hand, Margin = new Padding((int)(6 * scale), 0, 0, 0) };
+            _lblEngineInfo = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsEngineInfo),
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
+                ForeColor = Color.FromArgb(75, 85, 99),
+                Margin = new Padding(0, 0, 0, (int)(8 * scale)),
+                UseMnemonic = false
+            };
+            _pnlKerkenezEngineContainer.Controls.Add(_lblEngineInfo);
+
+            _lblEngineStatus = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(45, 55, 72),
+                Margin = new Padding(0, 0, 0, (int)(8 * scale)),
+                UseMnemonic = false
+            };
+            _pnlKerkenezEngineContainer.Controls.Add(_lblEngineStatus);
+
+            var rowEngineActions = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, 0, 0, (int)(6 * scale))
+            };
+
+            _btnEngineInstall = CreatePillButton(Lang.T(StringKeys.SettingsEngineInstallBtn), scale);
+            _btnEngineInstall.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            _btnEngineInstall.Click += async (s, e) => await OnEngineInstallOrUpdateClick();
+
+            _btnEngineCheckUpdate = CreatePillButton(Lang.T(StringKeys.SettingsEngineCheckUpdateBtn), scale);
+            _btnEngineCheckUpdate.Click += async (s, e) => await OnEngineCheckUpdateClick();
+
+            _btnEngineUpdate = CreatePillButton(Lang.Format(StringKeys.SettingsEngineUpdateBtn, ""), scale);
+            _btnEngineUpdate.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            _btnEngineUpdate.Visible = false;
+            _btnEngineUpdate.Click += async (s, e) => await OnEngineInstallOrUpdateClick();
+
+            rowEngineActions.Controls.Add(_btnEngineInstall);
+            rowEngineActions.Controls.Add(_btnEngineCheckUpdate);
+            rowEngineActions.Controls.Add(_btnEngineUpdate);
+            _pnlKerkenezEngineContainer.Controls.Add(rowEngineActions);
+
+            _lblEngineActionResult = new Label
+            {
+                Text = "",
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = Color.FromArgb(80, 80, 80),
+                Margin = new Padding(0, 0, 0, (int)(8 * scale)),
+                Visible = false,
+                UseMnemonic = false
+            };
+            _pnlKerkenezEngineContainer.Controls.Add(_lblEngineActionResult);
+
+            var rowEngineConfig = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(8 * scale))
+            };
+
+            var pnlEngineDevice = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0, 0, (int)(20 * scale), 0)
+            };
+            _lblEngineRunOn = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsEngineRunOn),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(50, 50, 50),
+                Margin = new Padding(0, 0, 0, (int)(4 * scale)),
+                UseMnemonic = false
+            };
+            _cboEngineDevice = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = (int)(260 * scale),
+                Font = new Font("Segoe UI", 9F)
+            };
+            PopulateEngineDeviceCombo("Gpu");
+            pnlEngineDevice.Controls.Add(_lblEngineRunOn);
+            pnlEngineDevice.Controls.Add(_cboEngineDevice);
+
+            var pnlEnginePort = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0)
+            };
+            _lblEnginePort = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsEnginePort),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(50, 50, 50),
+                Margin = new Padding(0, 0, 0, (int)(4 * scale)),
+                UseMnemonic = false
+            };
+            _numEnginePort = new NumericUpDown
+            {
+                Minimum = 1024,
+                Maximum = 65535,
+                Value = SummarizationEngineInstallerService.DefaultPort,
+                Width = (int)(120 * scale),
+                Font = new Font("Segoe UI", 9.5F)
+            };
+            _lblEnginePortHint = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsEnginePortHint),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 7.75F),
+                ForeColor = Color.FromArgb(115, 120, 130),
+                Margin = new Padding(0, (int)(2 * scale), 0, 0),
+                UseMnemonic = false
+            };
+            pnlEnginePort.Controls.Add(_lblEnginePort);
+            pnlEnginePort.Controls.Add(_numEnginePort);
+            pnlEnginePort.Controls.Add(_lblEnginePortHint);
+
+            rowEngineConfig.Controls.Add(pnlEngineDevice);
+            rowEngineConfig.Controls.Add(pnlEnginePort);
+            _pnlKerkenezEngineContainer.Controls.Add(rowEngineConfig);
+
+            _chkEngineKeepInMemory = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsEngineKeepInMemory),
+                AutoSize = true,
+                Checked = true,
+                Font = new Font("Segoe UI", 9F),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale))
+            };
+            _chkAutoSummarizeAtLaunch = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsEngineSummarizeAtLaunch),
+                AutoSize = true,
+                Checked = false,
+                Font = new Font("Segoe UI", 9F),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale))
+            };
+
+            _pnlKerkenezEngineContainer.Controls.Add(_chkEngineKeepInMemory);
+            _pnlKerkenezEngineContainer.Controls.Add(_chkAutoSummarizeAtLaunch);
+
+            // --- 1.1 llama.cpp Container (Mail-aligned layout) ---
+            _pnlLlamaContainer = new FlowLayoutPanel
+            {
+                Width = innerW,
+                FlowDirection = FlowDirection.TopDown,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Visible = false,
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
+            };
+
+            _lblModel = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsModel),
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, (int)(3 * scale)),
+                ForeColor = Color.FromArgb(50, 50, 50),
+                Font = new Font("Segoe UI", 8.75F),
+                UseMnemonic = false
+            };
+
+            _rowModel = new TableLayoutPanel
+            {
+                Width = innerW,
+                Height = (int)(32 * scale),
+                ColumnCount = 2,
+                Margin = new Padding(0, 0, 0, (int)(10 * scale))
+            };
+            _rowModel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _rowModel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+            _txtModelPath = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 9F),
+                Margin = new Padding(0, (int)(2 * scale), (int)(8 * scale), 0)
+            };
+            _btnBrowseModel = new Button
+            {
+                Text = Lang.T(StringKeys.SettingsBrowse),
+                UseMnemonic = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding((int)(12 * scale), (int)(4 * scale), (int)(12 * scale), (int)(4 * scale)),
+                Margin = new Padding(0),
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand
+            };
             _btnBrowseModel.Click += OnBrowseModelClick;
-            rowModel.Controls.Add(_txtModelPath);
-            rowModel.Controls.Add(_btnBrowseModel);
-            _pnlLlamaContainer.Controls.Add(rowModel);
+            _rowModel.Controls.Add(_txtModelPath, 0, 0);
+            _rowModel.Controls.Add(_btnBrowseModel, 1, 0);
 
-            var rowLlamaParams = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(8 * scale), 0, 0) };
-            rowLlamaParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsLayers), out _numGpuLayers, 0, 99, 99, (int)(60 * scale), scale));
-            rowLlamaParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsPort), out _numPort, 1024, 65535, 8080, (int)(80 * scale), scale));
-            rowLlamaParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsContextSize), out _numContextSize, 1024, 131072, 8192, (int)(90 * scale), scale));
-            _pnlLlamaContainer.Controls.Add(rowLlamaParams);
+            var rowLlamaParams = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, 0, 0, (int)(10 * scale))
+            };
 
-            _chkAutoStart = new CheckBox { Text = Lang.T(StringKeys.SettingsAutoStart), AutoSize = true, Margin = new Padding(0, (int)(8 * scale), 0, 0) };
-            _chkPreloadOnStartup = new CheckBox { Text = Lang.T(StringKeys.SettingsPreloadOnStartup), AutoSize = true, Margin = new Padding(0, (int)(4 * scale), 0, 0) };
+            var pnlLayers = CreateStackedNumeric(Lang.T(StringKeys.SettingsLayers), out _lblLayers, out _numGpuLayers, 0, 999, 99, 1, 0, (int)(150 * scale), scale);
+            var pnlPort = CreateStackedNumeric(Lang.T(StringKeys.SettingsPort), out _lblPort, out _numPort, 1024, 65535, 8080, 1, 0, (int)(150 * scale), scale);
+            var pnlCtx = CreateStackedNumeric(Lang.T(StringKeys.SettingsContextSize), out _lblContextSize, out _numContextSize, 1024, 131072, 8192, 1024, 0, (int)(150 * scale), scale);
+            rowLlamaParams.Controls.Add(pnlLayers);
+            rowLlamaParams.Controls.Add(pnlPort);
+            rowLlamaParams.Controls.Add(pnlCtx);
+
+            _chkAutoStart = new CheckBox { Text = Lang.T(StringKeys.SettingsAutoStart), AutoSize = true, Margin = new Padding(0, (int)(2 * scale), 0, (int)(3 * scale)), Font = new Font("Segoe UI", 9F) };
+            _chkPreloadOnStartup = new CheckBox { Text = Lang.T(StringKeys.SettingsPreloadOnStartup), AutoSize = true, Margin = new Padding(0, (int)(2 * scale), 0, (int)(2 * scale)), Font = new Font("Segoe UI", 9F) };
             _chkPreloadOnStartup.CheckedChanged += (s, e) => _chkSkipPreloadIfSummarized.Enabled = _chkPreloadOnStartup.Checked;
+            _chkSkipPreloadIfSummarized = new CheckBox { Text = Lang.T(StringKeys.SettingsSkipPreloadIfSummarized), AutoSize = true, Margin = new Padding((int)(20 * scale), (int)(1 * scale), 0, (int)(3 * scale)), Font = new Font("Segoe UI", 9F) };
+            _chkKeepModelInVram = new CheckBox { Text = Lang.T(StringKeys.SettingsKeepModelInVram), AutoSize = true, Margin = new Padding(0, (int)(2 * scale), 0, (int)(6 * scale)), Font = new Font("Segoe UI", 9F) };
 
-            _chkSkipPreloadIfSummarized = new CheckBox { Text = Lang.T(StringKeys.SettingsSkipPreloadIfSummarized), AutoSize = true, Margin = new Padding((int)(20 * scale), (int)(2 * scale), 0, 0) };
-
-            _chkKeepModelInVram = new CheckBox { Text = Lang.T(StringKeys.SettingsKeepModelInVram), AutoSize = true, Margin = new Padding(0, (int)(4 * scale), 0, 0) };
-
+            _pnlLlamaContainer.Controls.Add(_lblModel);
+            _pnlLlamaContainer.Controls.Add(_rowModel);
+            _pnlLlamaContainer.Controls.Add(rowLlamaParams);
             _pnlLlamaContainer.Controls.Add(_chkAutoStart);
             _pnlLlamaContainer.Controls.Add(_chkPreloadOnStartup);
             _pnlLlamaContainer.Controls.Add(_chkSkipPreloadIfSummarized);
@@ -310,97 +609,277 @@ namespace KerkenezNews.UI.Tabs
             llamaTips.SetToolTip(_chkSkipPreloadIfSummarized, "If all current news articles already have cached AI summaries, skip loading the model on startup to save power and VRAM.");
             llamaTips.SetToolTip(_chkKeepModelInVram, "Leaves the model resident in VRAM for instant sub-second summaries on subsequent articles. If unchecked, the model is unloaded immediately after each summary to free VRAM.");
 
-            // --- 1.2 Ollama Container ---
+            // --- 1.2 Ollama Container (Mail-aligned layout) ---
             _pnlOllamaContainer = new FlowLayoutPanel
             {
+                Width = innerW,
                 FlowDirection = FlowDirection.TopDown,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
                 Visible = false,
-                Margin = new Padding(0)
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
             };
-            _pnlOllamaContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsOllamaUrl), scale));
-            _txtOllamaUrl = new TextBox { Width = (int)(440 * scale), Text = "http://127.0.0.1:11434/v1/chat/completions" };
+
+            _lblOllamaInfo = new Label
+            {
+                Text = "💡 " + Lang.T(StringKeys.SettingsOllamaInfo),
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Italic),
+                ForeColor = Color.FromArgb(70, 70, 70),
+                Margin = new Padding(0, 0, 0, (int)(8 * scale)),
+                UseMnemonic = false
+            };
+
+            _lblOllamaUrl = new Label { Text = Lang.T(StringKeys.SettingsOllamaUrl), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _txtOllamaUrl = new TextBox { Width = innerW, Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, (int)(8 * scale)), Text = "http://127.0.0.1:11434/v1/chat/completions" };
+
+            _lblOllamaModel = new Label { Text = Lang.T(StringKeys.SettingsOllamaModel), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _txtOllamaModel = new TextBox { Width = innerW, Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, (int)(6 * scale)), Text = "llama3.2" };
+
+            var rowOllamaChips = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, 0, 0, (int)(8 * scale))
+            };
+            _lblOllamaSuggestions = new Label { Text = Lang.T(StringKeys.SettingsSuggestions), AutoSize = true, Font = new Font("Segoe UI", 8.25F, FontStyle.Bold), ForeColor = Color.FromArgb(80, 85, 95), Margin = new Padding(0, (int)(4 * scale), (int)(6 * scale), 0), UseMnemonic = false };
+            rowOllamaChips.Controls.Add(_lblOllamaSuggestions);
+
+            string[] ollamaSuggestions = { "llama3.2", "qwen2.5:3b", "mistral", "gemma2:2b", "deepseek-r1:1.5b" };
+            foreach (var mod in ollamaSuggestions)
+            {
+                var btnChip = new Button
+                {
+                    Text = mod,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Padding = new Padding((int)(6 * scale), (int)(2 * scale), (int)(6 * scale), (int)(2 * scale)),
+                    Margin = new Padding(0, 0, (int)(4 * scale), (int)(2 * scale)),
+                    Font = new Font("Segoe UI", 8F),
+                    FlatStyle = FlatStyle.System,
+                    Cursor = Cursors.Hand
+                };
+                string currentMod = mod;
+                btnChip.Click += (s, e) => _txtOllamaModel.Text = currentMod;
+                rowOllamaChips.Controls.Add(btnChip);
+            }
+
+            _pnlOllamaContainer.Controls.Add(_lblOllamaInfo);
+            _pnlOllamaContainer.Controls.Add(_lblOllamaUrl);
             _pnlOllamaContainer.Controls.Add(_txtOllamaUrl);
-
-            _pnlOllamaContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsOllamaModel), scale));
-            _txtOllamaModel = new TextBox { Width = (int)(260 * scale), Text = "llama3.2" };
+            _pnlOllamaContainer.Controls.Add(_lblOllamaModel);
             _pnlOllamaContainer.Controls.Add(_txtOllamaModel);
-            _pnlOllamaContainer.Controls.Add(CreateHintLabel(Lang.T(StringKeys.SettingsSuggestions), scale));
+            _pnlOllamaContainer.Controls.Add(rowOllamaChips);
 
-            // --- 1.3 Cloud Container ---
+            // --- 1.3 Cloud / Custom API Container (Mail-aligned layout) ---
             _pnlCloudContainer = new FlowLayoutPanel
             {
+                Width = innerW,
                 FlowDirection = FlowDirection.TopDown,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
                 Visible = false,
-                Margin = new Padding(0)
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
             };
-            _pnlCloudContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsPreset), scale));
-            _cboCloudPreset = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = (int)(220 * scale) };
+
+            _lblPreset = new Label { Text = Lang.T(StringKeys.SettingsPreset), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _cboCloudPreset = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = innerW, Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, (int)(8 * scale)) };
             _cboCloudPreset.Items.AddRange(new object[] { "OpenAI", "Gemini", "Groq", "OpenRouter", "Custom" });
             _cboCloudPreset.SelectedIndexChanged += OnCloudPresetChanged;
-            _pnlCloudContainer.Controls.Add(_cboCloudPreset);
 
-            _pnlCloudContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsCloudUrl), scale));
-            _txtCloudUrl = new TextBox { Width = (int)(440 * scale), Text = "https://api.openai.com/v1/chat/completions" };
-            _pnlCloudContainer.Controls.Add(_txtCloudUrl);
+            _lblCloudUrl = new Label { Text = Lang.T(StringKeys.SettingsCloudUrl), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _txtCloudUrl = new TextBox { Width = innerW, Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, (int)(8 * scale)), Text = "https://api.openai.com/v1/chat/completions" };
 
-            _pnlCloudContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsApiKey), scale));
-            var rowApiKey = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            _txtCloudApiKey = new TextBox { Width = (int)(380 * scale), UseSystemPasswordChar = true };
-            _btnToggleKeyVisibility = new Button { Text = "👁", Width = (int)(36 * scale), Height = _txtCloudApiKey.Height, FlatStyle = FlatStyle.System, Cursor = Cursors.Hand };
+            _lblApiKey = new Label { Text = Lang.T(StringKeys.SettingsApiKey), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _rowApiKey = new TableLayoutPanel
+            {
+                Width = innerW,
+                Height = (int)(32 * scale),
+                ColumnCount = 2,
+                Margin = new Padding(0, 0, 0, (int)(8 * scale))
+            };
+            _rowApiKey.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _rowApiKey.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+            _txtCloudApiKey = new TextBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9F), UseSystemPasswordChar = true, Margin = new Padding(0, (int)(2 * scale), (int)(8 * scale), 0) };
+            _btnToggleKeyVisibility = new Button
+            {
+                Text = "👁️ " + Lang.T(StringKeys.SettingsCloudShow),
+                UseMnemonic = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding((int)(10 * scale), (int)(4 * scale), (int)(10 * scale), (int)(4 * scale)),
+                Margin = new Padding(0),
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand
+            };
             _btnToggleKeyVisibility.Click += (s, e) =>
             {
                 _isApiKeyVisible = !_isApiKeyVisible;
                 _txtCloudApiKey.UseSystemPasswordChar = !_isApiKeyVisible;
+                _btnToggleKeyVisibility.Text = _isApiKeyVisible
+                    ? ("🔒 " + Lang.T(StringKeys.SettingsCloudHide))
+                    : ("👁️ " + Lang.T(StringKeys.SettingsCloudShow));
             };
-            rowApiKey.Controls.Add(_txtCloudApiKey);
-            rowApiKey.Controls.Add(_btnToggleKeyVisibility);
-            _pnlCloudContainer.Controls.Add(rowApiKey);
+            _rowApiKey.Controls.Add(_txtCloudApiKey, 0, 0);
+            _rowApiKey.Controls.Add(_btnToggleKeyVisibility, 1, 0);
 
-            _pnlCloudContainer.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsCloudModel), scale));
-            _txtCloudModel = new TextBox { Width = (int)(260 * scale), Text = "gpt-4o-mini" };
+            _lblCloudModel = new Label { Text = Lang.T(StringKeys.SettingsCloudModel), AutoSize = true, Margin = new Padding(0, 0, 0, (int)(3 * scale)), Font = new Font("Segoe UI", 8.75F), UseMnemonic = false };
+            _txtCloudModel = new TextBox { Width = innerW, Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, (int)(8 * scale)), Text = "gpt-4o-mini" };
+
+            _pnlCloudContainer.Controls.Add(_lblPreset);
+            _pnlCloudContainer.Controls.Add(_cboCloudPreset);
+            _pnlCloudContainer.Controls.Add(_lblCloudUrl);
+            _pnlCloudContainer.Controls.Add(_txtCloudUrl);
+            _pnlCloudContainer.Controls.Add(_lblApiKey);
+            _pnlCloudContainer.Controls.Add(_rowApiKey);
+            _pnlCloudContainer.Controls.Add(_lblCloudModel);
             _pnlCloudContainer.Controls.Add(_txtCloudModel);
 
-            // --- 1.4 No AI Container ---
+            // --- 1.4 No AI Container (Mail's bordered notice card) ---
             _pnlNoAiContainer = new FlowLayoutPanel
             {
+                Width = innerW,
                 FlowDirection = FlowDirection.TopDown,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
                 Visible = false,
-                Margin = new Padding(0, (int)(4 * scale), 0, (int)(10 * scale))
+                Margin = new Padding(0, (int)(4 * scale), 0, (int)(8 * scale))
             };
-            var lblNoAiNotice = new Label
+
+            _pnlNoAiNoticeBox = new Panel
             {
-                Text = "Classic No-AI Mode: In this mode, no AI models will be loaded or called. The news reader box automatically expands to occupy the entire viewing area.",
-                AutoSize = true,
-                ForeColor = Color.FromArgb(70, 75, 85),
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Italic)
+                Width = innerW,
+                Height = (int)(155 * scale),
+                BackColor = Color.FromArgb(248, 250, 252),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale))
             };
-            _pnlNoAiContainer.Controls.Add(lblNoAiNotice);
+            _pnlNoAiNoticeBox.Paint += (s, e) =>
+            {
+                using var pen = new Pen(Color.FromArgb(210, 222, 235), 1);
+                e.Graphics.DrawRectangle(pen, 0, 0, _pnlNoAiNoticeBox.Width - 1, _pnlNoAiNoticeBox.Height - 1);
+            };
+
+            _lblNoticeHeader = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsNoAiNoticeHeader),
+                Font = new Font("Segoe UI", 9.75F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(30, 45, 65),
+                Location = new Point((int)(16 * scale), (int)(14 * scale)),
+                AutoSize = true,
+                UseMnemonic = false
+            };
+
+            _lblNoticeText = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsNoAiNoticeText),
+                Font = new Font("Segoe UI", 8.75F),
+                ForeColor = Color.FromArgb(70, 82, 98),
+                Location = new Point((int)(16 * scale), (int)(40 * scale)),
+                AutoSize = true,
+                MaximumSize = new Size(Math.Max(200, innerW - (int)(32 * scale)), 0),
+                UseMnemonic = false
+            };
+            _lblNoticeText.SizeChanged += (s, e) => AdjustNoAiNoticeHeight();
+
+            _pnlNoAiNoticeBox.Controls.Add(_lblNoticeHeader);
+            _pnlNoAiNoticeBox.Controls.Add(_lblNoticeText);
+            AdjustNoAiNoticeHeight();
+            _pnlNoAiContainer.Controls.Add(_pnlNoAiNoticeBox);
 
             // --- 1.5 Global LLM Parameters ---
             _pnlGlobalParams = new FlowLayoutPanel
             {
+                Width = innerW,
                 FlowDirection = FlowDirection.TopDown,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
-                Margin = new Padding(0, (int)(12 * scale), 0, 0)
+                Margin = new Padding(0, (int)(6 * scale), 0, 0)
             };
 
-            var rowParams = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            rowParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsTemp), out _numTemperature, 0, 200, 20, (int)(70 * scale), scale, 0.01M, 2));
-            rowParams.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsTokens), out _numMaxTokens, 50, 4096, 350, (int)(80 * scale), scale));
-            _pnlGlobalParams.Controls.Add(rowParams);
+            // 1.5A Temperature & Max Tokens (hidden for KerkenezEngine; uses bundle.json recommended_sampling)
+            _pnlTempTokensContainer = new FlowLayoutPanel
+            {
+                Width = innerW,
+                FlowDirection = FlowDirection.TopDown,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, 0, 0, (int)(6 * scale))
+            };
 
-            var rowBatch = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(10 * scale), 0, 0) };
+            var rowParams = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, 0, 0, (int)(4 * scale))
+            };
+
+            var pnlTemp = CreateStackedNumeric(Lang.T(StringKeys.SettingsTemp), out _lblTemp, out _numTemperature, 0.0M, 2.0M, 0.2M, 0.1M, 1, (int)(150 * scale), scale);
+            _lblTempDesc = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsTempDesc),
+                AutoSize = true,
+                MaximumSize = new Size((int)(240 * scale), 0),
+                Font = new Font("Segoe UI", 7.5F),
+                ForeColor = Color.FromArgb(120, 120, 120),
+                Margin = new Padding(0, (int)(2 * scale), 0, 0),
+                UseMnemonic = false
+            };
+            pnlTemp.Controls.Add(_lblTempDesc);
+
+            var pnlTokens = CreateStackedNumeric(Lang.T(StringKeys.SettingsTokens), out _lblTokens, out _numMaxTokens, 64, 4096, 350, 64, 0, (int)(150 * scale), scale);
+            _lblTokensDesc = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsTokensDesc),
+                AutoSize = true,
+                MaximumSize = new Size((int)(240 * scale), 0),
+                Font = new Font("Segoe UI", 7.5F),
+                ForeColor = Color.FromArgb(120, 120, 120),
+                Margin = new Padding(0, (int)(2 * scale), 0, 0),
+                UseMnemonic = false
+            };
+            pnlTokens.Controls.Add(_lblTokensDesc);
+
+            rowParams.Controls.Add(pnlTemp);
+            rowParams.Controls.Add(pnlTokens);
+
+            _lblTokenTip = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsTokenTip),
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8F, FontStyle.Italic),
+                ForeColor = Color.FromArgb(90, 110, 140),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale)),
+                UseMnemonic = false
+            };
+
+            _pnlTempTokensContainer.Controls.Add(rowParams);
+            _pnlTempTokensContainer.Controls.Add(_lblTokenTip);
+            _pnlGlobalParams.Controls.Add(_pnlTempTokensContainer);
+
+            // 1.5B Batch Summarize (hidden for KerkenezEngine; kept for Cloud / llama.cpp / Ollama)
+            _pnlBatchContainer = new FlowLayoutPanel
+            {
+                Width = innerW,
+                FlowDirection = FlowDirection.TopDown,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(6 * scale))
+            };
+
+            var rowBatch = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty };
             _lblBatchSummarize = new Label
             {
                 Text = Lang.T(StringKeys.SettingsBatchSummarizeSize),
@@ -415,85 +894,208 @@ namespace KerkenezNews.UI.Tabs
                 Minimum = 1,
                 Maximum = 10,
                 Value = 1,
-                Width = (int)(60 * scale)
+                Width = (int)(65 * scale),
+                Font = new Font("Segoe UI", 9F)
             };
             rowBatch.Controls.Add(_lblBatchSummarize);
             rowBatch.Controls.Add(_numBatchSummarizeSize);
-            _pnlGlobalParams.Controls.Add(rowBatch);
+            _pnlBatchContainer.Controls.Add(rowBatch);
 
             _lblBatchSummarizeHint = CreateHintLabel(Lang.T(StringKeys.SettingsBatchSummarizeTip), scale);
-            _lblBatchSummarizeHint.MaximumSize = new Size(cardW - (int)(30 * scale), 0);
-            _lblBatchSummarizeHint.Margin = new Padding(0, (int)(2 * scale), 0, (int)(8 * scale));
-            _pnlGlobalParams.Controls.Add(_lblBatchSummarizeHint);
+            _lblBatchSummarizeHint.MaximumSize = new Size(innerW, 0);
+            _lblBatchSummarizeHint.Margin = new Padding(0, (int)(2 * scale), 0, (int)(4 * scale));
+            _pnlBatchContainer.Controls.Add(_lblBatchSummarizeHint);
 
             _batchToolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 300, ReshowDelay = 150 };
             _batchToolTip.SetToolTip(_lblBatchSummarize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
             _batchToolTip.SetToolTip(_numBatchSummarizeSize, Lang.T(StringKeys.SettingsBatchSummarizeTip));
             _batchToolTip.SetToolTip(_lblBatchSummarizeHint, Lang.T(StringKeys.SettingsBatchSummarizeTip));
 
-            _pnlGlobalParams.Controls.Add(CreateFieldLabel(Lang.T(StringKeys.SettingsSummaryCharsHeader), scale));
-            var pnlCharLimitsGroup = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(6 * scale)) };
-            var rowCharLimits = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty };
+            _pnlGlobalParams.Controls.Add(_pnlBatchContainer);
+
+            // 1.5C Auto-summarize on open (shown for all AI backends including KerkenezEngine)
+            _chkAutoSummarizeOnOpen = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsAutoSummarizeOnOpen),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F),
+                Margin = new Padding(0, (int)(2 * scale), 0, (int)(10 * scale))
+            };
+            _pnlGlobalParams.Controls.Add(_chkAutoSummarizeOnOpen);
+
+            // 1.5D Max Article Characters (Mail-aligned section, default 14,000 + presets 4K/8K/14K/16K/Unlimited)
+            _pnlArticleLengthContainer = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0, 0, 0, (int)(10 * scale))
+            };
+
+            _lblSummaryCharsHeader = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsSummaryCharsHeader),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 40, 40),
+                Margin = new Padding(0, 0, 0, (int)(3 * scale)),
+                UseMnemonic = false
+            };
+            _lblSummaryCharsDesc = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsSummaryCharsDesc),
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.FromArgb(100, 100, 100),
+                Margin = new Padding(0, 0, 0, (int)(6 * scale)),
+                UseMnemonic = false
+            };
+
+            var rowCharLimits = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(6 * scale)) };
             _numMaxSummaryChars = new NumericUpDown
             {
                 Minimum = 0,
-                Maximum = 100000,
-                Value = 4000,
-                Width = (int)(90 * scale),
-                Increment = 500
+                Maximum = 500000,
+                Value = 14000,
+                Width = (int)(130 * scale),
+                Increment = 500,
+                Font = new Font("Segoe UI", 9.5F)
             };
             _chkUnlimitedArticleChars = new CheckBox
             {
-                Text = "Unlimited",
+                Text = Lang.T(StringKeys.SettingsUnlimitedChars),
                 AutoSize = true,
-                Margin = new Padding((int)(8 * scale), (int)(3 * scale), 0, 0)
+                Font = new Font("Segoe UI", 9F),
+                ForeColor = Color.FromArgb(50, 50, 50),
+                Margin = new Padding((int)(12 * scale), (int)(3 * scale), 0, 0)
             };
             _chkUnlimitedArticleChars.CheckedChanged += (s, e) =>
             {
                 _numMaxSummaryChars.Enabled = !_chkUnlimitedArticleChars.Checked;
                 if (_chkUnlimitedArticleChars.Checked) _numMaxSummaryChars.Value = 0;
-                else if (_numMaxSummaryChars.Value == 0) _numMaxSummaryChars.Value = 4000;
+                else if (_numMaxSummaryChars.Value == 0) _numMaxSummaryChars.Value = 14000;
             };
-
-            var rowCharPresets = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(4 * scale), 0, 0) };
-            var btnChar4k = CreateSmallPresetBtn("4K", () => _numMaxSummaryChars.Value = 4000, scale);
-            var btnChar8k = CreateSmallPresetBtn("8K", () => _numMaxSummaryChars.Value = 8000, scale);
-            var btnChar16k = CreateSmallPresetBtn("16K", () => _numMaxSummaryChars.Value = 16000, scale);
-            var btnChar32k = CreateSmallPresetBtn("32K", () => _numMaxSummaryChars.Value = 32000, scale);
-            rowCharPresets.Controls.Add(btnChar4k);
-            rowCharPresets.Controls.Add(btnChar8k);
-            rowCharPresets.Controls.Add(btnChar16k);
-            rowCharPresets.Controls.Add(btnChar32k);
-
             rowCharLimits.Controls.Add(_numMaxSummaryChars);
             rowCharLimits.Controls.Add(_chkUnlimitedArticleChars);
-            pnlCharLimitsGroup.Controls.Add(rowCharLimits);
-            pnlCharLimitsGroup.Controls.Add(rowCharPresets);
-            _pnlGlobalParams.Controls.Add(pnlCharLimitsGroup);
 
-            // Test LLM Connection
-            var rowTestLlm = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(10 * scale), 0, 0) };
-            _btnTestLlm = new Button { Text = "⚡ " + Lang.T(StringKeys.SettingsTestLlm), AutoSize = true, FlatStyle = FlatStyle.System, Cursor = Cursors.Hand };
-            _btnTestLlm.Click += async (s, e) => await OnTestLlmClick();
-            _lblLlmTestResult = new Label { AutoSize = true, Margin = new Padding((int)(10 * scale), (int)(5 * scale), 0, 0), Font = new Font("Segoe UI", 9F) };
-            rowTestLlm.Controls.Add(_btnTestLlm);
-            rowTestLlm.Controls.Add(_lblLlmTestResult);
-            _pnlGlobalParams.Controls.Add(rowTestLlm);
-
-            _chkAutoSummarizeOnOpen = new CheckBox
+            var rowCharPresets = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = Padding.Empty };
+            _lblCharPresets = new Label
             {
-                Text = Lang.T(StringKeys.SettingsAutoSummarizeOnOpen),
+                Text = Lang.T(StringKeys.SettingsCharPresets),
                 AutoSize = true,
-                Margin = new Padding(0, (int)(8 * scale), 0, 0)
+                Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(100, 100, 100),
+                Margin = new Padding(0, (int)(5 * scale), (int)(6 * scale), 0),
+                UseMnemonic = false
             };
-            _pnlGlobalParams.Controls.Add(_chkAutoSummarizeOnOpen);
+            var btnChar4k = CreateSmallPresetBtn("4K", () => ApplyCharPreset(4000), scale);
+            var btnChar8k = CreateSmallPresetBtn("8K", () => ApplyCharPreset(8000), scale);
+            _btnCharPreset14k = CreateSmallPresetBtn(Lang.T(StringKeys.SettingsCharPreset14kDefault), () => ApplyCharPreset(14000), scale);
+            var btnChar16k = CreateSmallPresetBtn("16K", () => ApplyCharPreset(16000), scale);
+            _btnCharPresetInf = CreateSmallPresetBtn(Lang.T(StringKeys.SettingsCharPresetUnlimited), () => ApplyCharPreset(0), scale);
 
-            cardLlm.Controls.Add(_pnlLlamaContainer);
-            cardLlm.Controls.Add(_pnlOllamaContainer);
-            cardLlm.Controls.Add(_pnlCloudContainer);
-            cardLlm.Controls.Add(_pnlNoAiContainer);
-            cardLlm.Controls.Add(_pnlGlobalParams);
-            _mainFlow.Controls.Add(cardLlm);
+            rowCharPresets.Controls.Add(_lblCharPresets);
+            rowCharPresets.Controls.Add(btnChar4k);
+            rowCharPresets.Controls.Add(btnChar8k);
+            rowCharPresets.Controls.Add(_btnCharPreset14k);
+            rowCharPresets.Controls.Add(btnChar16k);
+            rowCharPresets.Controls.Add(_btnCharPresetInf);
+
+            _pnlArticleLengthContainer.Controls.Add(_lblSummaryCharsHeader);
+            _pnlArticleLengthContainer.Controls.Add(_lblSummaryCharsDesc);
+            _pnlArticleLengthContainer.Controls.Add(rowCharLimits);
+            _pnlArticleLengthContainer.Controls.Add(rowCharPresets);
+            _pnlGlobalParams.Controls.Add(_pnlArticleLengthContainer);
+
+            // 1.5E Test LLM Connection Row
+            _rowTestLlm = new FlowLayoutPanel
+            {
+                Width = innerW,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true,
+                Margin = new Padding(0, (int)(4 * scale), 0, 0)
+            };
+            _btnTestLlm = new Button
+            {
+                Text = "⚡ " + Lang.T(StringKeys.SettingsTestLlm),
+                UseMnemonic = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding((int)(12 * scale), (int)(5 * scale), (int)(12 * scale), (int)(5 * scale)),
+                Margin = new Padding(0, 0, (int)(10 * scale), 0),
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand
+            };
+            _btnTestLlm.Click += async (s, e) => await OnTestLlmClick();
+            _lblLlmTestResult = new Label
+            {
+                Text = "",
+                AutoSize = true,
+                MaximumSize = new Size(Math.Max(200, innerW - (int)(180 * scale)), 0),
+                Margin = new Padding(0, (int)(6 * scale), 0, 0),
+                Font = new Font("Segoe UI", 8.75F),
+                UseMnemonic = false
+            };
+            _rowTestLlm.Controls.Add(_btnTestLlm);
+            _rowTestLlm.Controls.Add(_lblLlmTestResult);
+            _pnlGlobalParams.Controls.Add(_rowTestLlm);
+
+            _cardLlm.Controls.Add(_pnlKerkenezEngineContainer);
+            _cardLlm.Controls.Add(_pnlLlamaContainer);
+            _cardLlm.Controls.Add(_pnlOllamaContainer);
+            _cardLlm.Controls.Add(_pnlCloudContainer);
+            _cardLlm.Controls.Add(_pnlNoAiContainer);
+            _cardLlm.Controls.Add(_pnlGlobalParams);
+            _mainFlow.Controls.Add(_cardLlm);
+
+            // ==========================================
+            // SECTION 1.5: BATTERY SAVER MODE (Dedicated Card matching Mail)
+            // ==========================================
+            _cardBattery = CreateCardPanel(cardW, scale);
+            _lblSecBattery = CreateSectionHeader("🔋  " + Lang.T(StringKeys.SettingsSecBattery), scale);
+
+            _chkDisableAiOnBattery = new CheckBox
+            {
+                Text = Lang.T(StringKeys.SettingsBatteryCheckTitle),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 40, 40),
+                Margin = new Padding(0, 0, 0, (int)(4 * scale)),
+                Cursor = Cursors.Hand
+            };
+            _chkDisableAiOnBattery.CheckedChanged += (s, e) => UpdateBatteryNotice();
+
+            _lblBatteryDesc = new Label
+            {
+                Text = Lang.T(StringKeys.SettingsBatteryDesc),
+                AutoSize = true,
+                MaximumSize = new Size(innerW, 0),
+                Font = new Font("Segoe UI", 8.25F),
+                ForeColor = Color.FromArgb(100, 100, 100),
+                Margin = new Padding(0, 0, 0, (int)(6 * scale)),
+                UseMnemonic = false
+            };
+
+            _lblBatteryStatusBadge = new Label
+            {
+                Text = "",
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
+                ForeColor = Color.FromArgb(80, 90, 100),
+                Margin = new Padding(0, (int)(2 * scale), 0, 0),
+                UseMnemonic = false
+            };
+
+            _cardBattery.Controls.Add(_lblSecBattery);
+            _cardBattery.Controls.Add(_chkDisableAiOnBattery);
+            _cardBattery.Controls.Add(_lblBatteryDesc);
+            _cardBattery.Controls.Add(_lblBatteryStatusBadge);
+            _mainFlow.Controls.Add(_cardBattery);
+
+            UpdateBatteryNotice();
 
             // ==========================================
             // SECTION 2: FEEDS & CONTENT MANAGEMENT
@@ -878,22 +1480,56 @@ namespace KerkenezNews.UI.Tabs
             scrollPanel.Resize += (s, e) =>
             {
                 int newW = Math.Max((int)(500 * scale), Math.Min((int)(820 * scale), scrollPanel.ClientSize.Width - (int)(32 * scale)));
+                int newInnerW = newW - (int)(32 * scale);
                 _currentCardW = newW;
-                cardLlm.Width = newW;
+                _cardLlm.Width = newW;
+                _barBackendOptions.Width = newInnerW;
+                _pnlBatteryActiveWarning.Width = newInnerW;
+                _lblWarnDesc.MaximumSize = new Size(Math.Max(200, newInnerW - (int)(28 * scale)), 0);
+                AdjustBatteryWarningHeight();
+                _pnlKerkenezEngineContainer.Width = newInnerW;
+                _lblEngineInfo.MaximumSize = new Size(newInnerW, 0);
+                _lblEngineStatus.MaximumSize = new Size(newInnerW, 0);
+                _lblEngineActionResult.MaximumSize = new Size(newInnerW, 0);
+                _pnlLlamaContainer.Width = newInnerW;
+                _rowModel.Width = newInnerW;
+                _pnlOllamaContainer.Width = newInnerW;
+                _lblOllamaInfo.MaximumSize = new Size(newInnerW, 0);
+                _txtOllamaUrl.Width = newInnerW;
+                _txtOllamaModel.Width = newInnerW;
+                _pnlCloudContainer.Width = newInnerW;
+                _cboCloudPreset.Width = newInnerW;
+                _txtCloudUrl.Width = newInnerW;
+                _rowApiKey.Width = newInnerW;
+                _txtCloudModel.Width = newInnerW;
+                _pnlNoAiContainer.Width = newInnerW;
+                _pnlNoAiNoticeBox.Width = newInnerW;
+                _lblNoticeText.MaximumSize = new Size(Math.Max(200, newInnerW - (int)(32 * scale)), 0);
+                AdjustNoAiNoticeHeight();
+                _pnlGlobalParams.Width = newInnerW;
+                _pnlTempTokensContainer.Width = newInnerW;
+                _lblTokenTip.MaximumSize = new Size(newInnerW, 0);
+                _pnlBatchContainer.Width = newInnerW;
+                _lblBatchSummarizeHint.MaximumSize = new Size(newInnerW, 0);
+                _pnlArticleLengthContainer.Width = newInnerW;
+                _lblSummaryCharsDesc.MaximumSize = new Size(newInnerW, 0);
+                _rowTestLlm.Width = newInnerW;
+                _cardBattery.Width = newW;
+                _lblBatteryDesc.MaximumSize = new Size(newInnerW, 0);
                 cardFeeds.Width = newW;
                 cardLang.Width = newW;
                 cardUi.Width = newW;
                 _cardRecommendations.Width = newW;
-                _lblRecommendationsHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
-                _lblTelemetryHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _lblRecommendationsHelp.MaximumSize = new Size(newInnerW, 0);
+                _lblTelemetryHelp.MaximumSize = new Size(newInnerW, 0);
                 _cardCli.Width = newW;
-                _lblCliHelp.MaximumSize = new Size(newW - (int)(32 * scale), 0);
-                _lblCliActionResult.MaximumSize = new Size(newW - (int)(32 * scale), 0);
+                _lblCliHelp.MaximumSize = new Size(newInnerW, 0);
+                _lblCliActionResult.MaximumSize = new Size(newInnerW, 0);
                 cardPrompt.Width = newW;
-                _txtPrompt.Width = newW - (int)(32 * scale);
+                _txtPrompt.Width = newInnerW;
                 cardAskMorePrompt.Width = newW;
-                _lblAskMorePromptDesc.MaximumSize = new Size(newW - (int)(32 * scale), 0);
-                _txtAskMorePrompt.Width = newW - (int)(32 * scale);
+                _lblAskMorePromptDesc.MaximumSize = new Size(newInnerW, 0);
+                _txtAskMorePrompt.Width = newInnerW;
             };
 
             // ==========================================
@@ -999,11 +1635,131 @@ namespace KerkenezNews.UI.Tabs
             };
         }
 
+        private Button CreateBackendOptionButton(string title, string backendKey, float scale)
+        {
+            var btn = new Button
+            {
+                Text = title,
+                UseMnemonic = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, (int)(36 * scale)),
+                Padding = new Padding((int)(16 * scale), (int)(7 * scale), (int)(16 * scale), (int)(7 * scale)),
+                Margin = new Padding(0, 0, (int)(8 * scale), (int)(6 * scale)),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 1;
+            btn.Click += (s, e) => SelectBackend(backendKey);
+            return btn;
+        }
+
+        private static void UpdateButtonState(Button? btn, bool isSelected)
+        {
+            if (btn == null) return;
+            if (isSelected)
+            {
+                btn.BackColor = Color.FromArgb(0, 102, 204);
+                btn.ForeColor = Color.White;
+                btn.FlatAppearance.BorderColor = Color.FromArgb(0, 90, 180);
+                btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 115, 230);
+            }
+            else
+            {
+                btn.BackColor = Color.FromArgb(245, 247, 250);
+                btn.ForeColor = Color.FromArgb(45, 55, 72);
+                btn.FlatAppearance.BorderColor = Color.FromArgb(215, 225, 235);
+                btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(235, 242, 250);
+            }
+        }
+
+        private FlowLayoutPanel CreateStackedNumeric(
+            string labelText,
+            out Label label,
+            out NumericUpDown num,
+            decimal min,
+            decimal max,
+            decimal def,
+            decimal step,
+            int decimals,
+            int width,
+            float scale)
+        {
+            var pnl = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0, 0, (int)(20 * scale), (int)(4 * scale))
+            };
+            label = new Label
+            {
+                Text = labelText,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.75F),
+                ForeColor = Color.FromArgb(50, 50, 50),
+                Margin = new Padding(0, 0, 0, (int)(4 * scale)),
+                UseMnemonic = false
+            };
+            num = new NumericUpDown
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = def,
+                Width = width,
+                Height = (int)(28 * scale),
+                Increment = step,
+                DecimalPlaces = decimals,
+                Font = new Font("Segoe UI", 9.5F)
+            };
+            pnl.Controls.Add(label);
+            pnl.Controls.Add(num);
+            return pnl;
+        }
+
+        private void ApplyCharPreset(int chars)
+        {
+            if (chars <= 0)
+            {
+                _chkUnlimitedArticleChars.Checked = true;
+                _numMaxSummaryChars.Value = 0;
+            }
+            else
+            {
+                _chkUnlimitedArticleChars.Checked = false;
+                _numMaxSummaryChars.Value = Math.Clamp(chars, _numMaxSummaryChars.Minimum, _numMaxSummaryChars.Maximum);
+            }
+        }
+
+        private void AdjustBatteryWarningHeight()
+        {
+            if (_pnlBatteryActiveWarning == null || _lblWarnDesc == null) return;
+            _pnlBatteryActiveWarning.Height = Math.Max((int)(78 * _scale), _lblWarnDesc.Bottom + (int)(12 * _scale));
+        }
+
+        private void AdjustNoAiNoticeHeight()
+        {
+            if (_pnlNoAiNoticeBox == null || _lblNoticeText == null) return;
+            _pnlNoAiNoticeBox.Height = Math.Max((int)(140 * _scale), _lblNoticeText.Bottom + (int)(14 * _scale));
+        }
+
+        private void PopulateEngineDeviceCombo(string selectedDevice)
+        {
+            if (_cboEngineDevice == null) return;
+            string norm = string.Equals(selectedDevice, "Cpu", StringComparison.OrdinalIgnoreCase) ? "Cpu" : "Gpu";
+            _cboEngineDevice.Items.Clear();
+            _cboEngineDevice.Items.Add(new ComboBoxItem(Lang.T(StringKeys.SettingsEngineDeviceGpu), "Gpu"));
+            _cboEngineDevice.Items.Add(new ComboBoxItem(Lang.T(StringKeys.SettingsEngineDeviceCpu), "Cpu"));
+            _cboEngineDevice.SelectedIndex = string.Equals(norm, "Cpu", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        }
+
         private Button CreatePillButton(string text, float scale)
         {
             return new Button
             {
                 Text = text,
+                UseMnemonic = false,
                 AutoSize = true,
                 FlatStyle = FlatStyle.System,
                 Cursor = Cursors.Hand,
@@ -1054,36 +1810,194 @@ namespace KerkenezNews.UI.Tabs
 
         public void UpdateBatteryNotice()
         {
+            if (this.IsDisposed) return;
+
             bool onBattery = AppSettings.IsRunningOnBattery();
-            if (onBattery)
+            bool disableOnBat = _chkDisableAiOnBattery?.Checked ?? _configService.Settings.DisableAiOnBattery;
+            bool isLocalBackend = string.Equals(_selectedAiBackend, "KerkenezEngine", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(_selectedAiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(_selectedAiBackend, "Ollama", StringComparison.OrdinalIgnoreCase);
+            bool isBatterySaverActive = disableOnBat && onBattery && isLocalBackend;
+
+            if (_lblBatteryStatusBadge != null)
             {
-                _lblBatteryStatusBadge.Text = Lang.T(StringKeys.SettingsBatteryActiveBadge);
-                _lblBatteryStatusBadge.ForeColor = Color.FromArgb(210, 100, 20);
+                if (onBattery)
+                {
+                    _lblBatteryStatusBadge.Text = Lang.T(StringKeys.SettingsBatteryActiveBadge);
+                    _lblBatteryStatusBadge.ForeColor = disableOnBat ? Color.FromArgb(180, 100, 0) : Color.FromArgb(90, 90, 90);
+                }
+                else
+                {
+                    _lblBatteryStatusBadge.Text = Lang.T(StringKeys.SettingsBatteryAcBadge);
+                    _lblBatteryStatusBadge.ForeColor = Color.FromArgb(40, 130, 40);
+                }
             }
-            else
+
+            if (_pnlBatteryActiveWarning != null)
             {
-                _lblBatteryStatusBadge.Text = Lang.T(StringKeys.SettingsBatteryAcBadge);
-                _lblBatteryStatusBadge.ForeColor = Color.FromArgb(46, 175, 75);
+                _pnlBatteryActiveWarning.Visible = isBatterySaverActive;
+                AdjustBatteryWarningHeight();
             }
         }
 
         private void SelectBackend(string backend)
         {
-            _selectedAiBackend = backend;
-
-            _btnBackendLlama.Font = new Font(_btnBackendLlama.Font, backend == "LlamaCpp" ? FontStyle.Bold : FontStyle.Regular);
-            _btnBackendOllama.Font = new Font(_btnBackendOllama.Font, backend == "Ollama" ? FontStyle.Bold : FontStyle.Regular);
-            _btnBackendCloud.Font = new Font(_btnBackendCloud.Font, backend == "Cloud" ? FontStyle.Bold : FontStyle.Regular);
-            _btnBackendNoAi.Font = new Font(_btnBackendNoAi.Font, (backend == "None" || backend == "Disabled") ? FontStyle.Bold : FontStyle.Regular);
-
-            _pnlLlamaContainer.Visible = (backend == "LlamaCpp");
-            _pnlOllamaContainer.Visible = (backend == "Ollama");
-            _pnlCloudContainer.Visible = (backend == "Cloud");
-            _pnlNoAiContainer.Visible = (backend == "None" || backend == "Disabled");
-            _pnlGlobalParams.Visible = (backend != "None" && backend != "Disabled");
-            if (_pnlBattery != null)
+            if (string.IsNullOrWhiteSpace(backend))
             {
-                _pnlBattery.Visible = (backend == "LlamaCpp" || backend == "Ollama");
+                backend = "KerkenezEngine";
+            }
+
+            bool isKerkenez = string.Equals(backend, "KerkenezEngine", StringComparison.OrdinalIgnoreCase);
+            bool isLlama = string.Equals(backend, "LlamaCpp", StringComparison.OrdinalIgnoreCase);
+            bool isOllama = string.Equals(backend, "Ollama", StringComparison.OrdinalIgnoreCase);
+            bool isCloud = string.Equals(backend, "Cloud", StringComparison.OrdinalIgnoreCase);
+            bool isNone = string.Equals(backend, "None", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(backend, "Disabled", StringComparison.OrdinalIgnoreCase);
+
+            _selectedAiBackend = isKerkenez ? "KerkenezEngine"
+                : isLlama ? "LlamaCpp"
+                : isOllama ? "Ollama"
+                : isCloud ? "Cloud"
+                : "None";
+
+            UpdateButtonState(_btnBackendKerkenez, isKerkenez);
+            UpdateButtonState(_btnBackendLlama, isLlama);
+            UpdateButtonState(_btnBackendOllama, isOllama);
+            UpdateButtonState(_btnBackendCloud, isCloud);
+            UpdateButtonState(_btnBackendNoAi, isNone);
+
+            _pnlKerkenezEngineContainer.Visible = isKerkenez;
+            _pnlLlamaContainer.Visible = isLlama;
+            _pnlOllamaContainer.Visible = isOllama;
+            _pnlCloudContainer.Visible = isCloud;
+            _pnlNoAiContainer.Visible = isNone;
+            _pnlGlobalParams.Visible = !isNone;
+
+            // Under KerkenezEngine: hide Temperature, Max Tokens, and Batch Summarize (automatically applied from bundle.json; batchSize forced to 1)
+            bool showAdvancedLlmKnobs = !isNone && !isKerkenez;
+            if (_pnlTempTokensContainer != null) _pnlTempTokensContainer.Visible = showAdvancedLlmKnobs;
+            if (_pnlBatchContainer != null) _pnlBatchContainer.Visible = showAdvancedLlmKnobs;
+
+            if (_lblLlmTestResult != null) _lblLlmTestResult.Text = "";
+            if (isKerkenez) UpdateEngineStatusUi();
+            UpdateBatteryNotice();
+        }
+
+        private void UpdateEngineStatusUi()
+        {
+            if (_lblEngineStatus == null || _btnEngineInstall == null || _btnEngineCheckUpdate == null || _btnEngineUpdate == null)
+                return;
+
+            var status = SummarizationEngineInstallerService.GetStatus();
+            if (!status.IsInstalled)
+            {
+                _lblEngineStatus.Text = Lang.T(StringKeys.SettingsEngineStatusNotInstalled);
+                _lblEngineStatus.ForeColor = Color.FromArgb(180, 95, 15);
+                _btnEngineInstall.Visible = true;
+                _btnEngineInstall.Enabled = !_isEngineBusy;
+                _btnEngineCheckUpdate.Visible = false;
+                _btnEngineUpdate.Visible = false;
+            }
+            else
+            {
+                string ver = string.IsNullOrWhiteSpace(status.InstalledVersion) ? "1.0.0" : status.InstalledVersion;
+                _lblEngineStatus.Text = Lang.Format(StringKeys.SettingsEngineStatusInstalled, ver);
+                _lblEngineStatus.ForeColor = Color.FromArgb(35, 135, 65);
+                _btnEngineInstall.Visible = false;
+                _btnEngineCheckUpdate.Visible = true;
+                _btnEngineCheckUpdate.Enabled = !_isEngineBusy;
+                bool hasUpdate = !string.IsNullOrWhiteSpace(_availableEngineUpdateVersion) &&
+                                 SummarizationEngineInstallerService.IsNewerVersion(status.InstalledVersion, _availableEngineUpdateVersion);
+                _btnEngineUpdate.Visible = hasUpdate;
+                if (hasUpdate)
+                {
+                    _btnEngineUpdate.Text = Lang.Format(StringKeys.SettingsEngineUpdateBtn, _availableEngineUpdateVersion!);
+                    _btnEngineUpdate.Enabled = !_isEngineBusy;
+                }
+            }
+        }
+
+        private async Task OnEngineCheckUpdateClick()
+        {
+            if (_isEngineBusy) return;
+            _isEngineBusy = true;
+            UpdateEngineStatusUi();
+            _lblEngineActionResult.Visible = true;
+            _lblEngineActionResult.ForeColor = Color.FromArgb(0, 102, 204);
+            _lblEngineActionResult.Text = "Checking GitHub Releases for updates...";
+
+            try
+            {
+                var check = await SummarizationEngineInstallerService.CheckForUpdateAsync();
+                if (IsDisposed) return;
+
+                if (check.Success)
+                {
+                    _availableEngineUpdateVersion = check.UpdateAvailable ? check.LatestVersion : null;
+                    _lblEngineActionResult.ForeColor = check.UpdateAvailable
+                        ? Color.FromArgb(180, 100, 0)
+                        : Color.FromArgb(35, 135, 65);
+                    _lblEngineActionResult.Text = check.Message;
+                }
+                else
+                {
+                    _lblEngineActionResult.ForeColor = Color.FromArgb(195, 45, 45);
+                    _lblEngineActionResult.Text = check.Message;
+                }
+
+                _logger.Report($"[KerkenezEngine] {check.Message}");
+            }
+            finally
+            {
+                _isEngineBusy = false;
+                if (!IsDisposed) UpdateEngineStatusUi();
+            }
+        }
+
+        private async Task OnEngineInstallOrUpdateClick()
+        {
+            if (_isEngineBusy) return;
+            _isEngineBusy = true;
+            UpdateEngineStatusUi();
+            _lblEngineActionResult.Visible = true;
+            _lblEngineActionResult.ForeColor = Color.FromArgb(0, 102, 204);
+            _lblEngineActionResult.Text = "Preparing download...";
+
+            var progress = new Progress<string>(msg =>
+            {
+                if (!IsDisposed)
+                {
+                    _lblEngineActionResult.Visible = true;
+                    _lblEngineActionResult.Text = msg;
+                }
+            });
+
+            try
+            {
+                var result = await SummarizationEngineInstallerService.InstallOrUpdateFromReleaseAsync(
+                    _configService,
+                    _llamaManager,
+                    progress);
+
+                if (IsDisposed) return;
+
+                _lblEngineActionResult.ForeColor = result.Success
+                    ? Color.FromArgb(35, 135, 65)
+                    : Color.FromArgb(195, 45, 45);
+                _lblEngineActionResult.Text = result.Message;
+                _logger.Report($"[KerkenezEngine] {result.Message}");
+
+                if (result.Success)
+                {
+                    _availableEngineUpdateVersion = null;
+                    SelectBackend("KerkenezEngine");
+                    SettingsSaved?.Invoke();
+                }
+            }
+            finally
+            {
+                _isEngineBusy = false;
+                if (!IsDisposed) UpdateEngineStatusUi();
             }
         }
 
@@ -1134,9 +2048,15 @@ namespace KerkenezNews.UI.Tabs
             _lblLlmTestResult.ForeColor = Color.FromArgb(0, 102, 204);
             _lblLlmTestResult.Text = "Testing connection...";
 
+            string selectedDevice = (_cboEngineDevice?.SelectedItem as ComboBoxItem)?.Value ?? "Gpu";
+            int enginePort = (int)(_numEnginePort?.Value ?? SummarizationEngineInstallerService.DefaultPort);
+
             var tempSettings = new AppSettings
             {
                 AiBackend = _selectedAiBackend,
+                KerkenezEngineDevice = selectedDevice,
+                KerkenezEnginePort = enginePort,
+                KerkenezEngineKeepInMemory = _chkEngineKeepInMemory?.Checked ?? true,
                 LlamaServerUrl = $"http://127.0.0.1:{(int)_numPort.Value}/v1/chat/completions",
                 LlamaModelPath = _txtModelPath.Text.Trim(),
                 OllamaServerUrl = _txtOllamaUrl.Text.Trim(),
@@ -1146,34 +2066,76 @@ namespace KerkenezNews.UI.Tabs
                 CloudModelName = _txtCloudModel.Text.Trim()
             };
 
-            _logger.Report($"Testing LLM connection for backend '{tempSettings.AiBackend}' (Model: '{tempSettings.GetEffectiveModelName()}')...");
-
-            var sw = Stopwatch.StartNew();
-            bool ok = await _llmService.TestConnectionAsync(tempSettings);
-            sw.Stop();
-
-            if (ok)
+            bool startedEngineForTest = false;
+            try
             {
-                _lblLlmTestResult.ForeColor = Color.FromArgb(46, 175, 75);
-                _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmSuccess, sw.ElapsedMilliseconds, tempSettings.GetEffectiveModelName());
-                _logger.Report($"LLM connection test SUCCESS ({sw.ElapsedMilliseconds}ms). Response verified.");
-            }
-            else
-            {
-                _lblLlmTestResult.ForeColor = Color.FromArgb(200, 50, 50);
-                _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmFailed, "Server not reachable or invalid model name/key.");
-                _logger.Report("LLM connection test FAILED: Server not reachable or invalid model name/key.");
-            }
+                if (tempSettings.IsKerkenezEngine)
+                {
+                    var engineStatus = SummarizationEngineInstallerService.GetStatus();
+                    if (!engineStatus.IsInstalled)
+                    {
+                        _lblLlmTestResult.ForeColor = Color.FromArgb(200, 50, 50);
+                        _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmFailed, "Kerkenez Engine is not installed. Click 'Install Engine' first.");
+                        return;
+                    }
 
-            _btnTestLlm.Enabled = true;
+                    if (_llamaManager != null && !await _llamaManager.IsServerReadyAsync("127.0.0.1", enginePort))
+                    {
+                        _lblLlmTestResult.Text = "Starting Kerkenez Engine...";
+                        bool cpuOnly = string.Equals(selectedDevice, "Cpu", StringComparison.OrdinalIgnoreCase);
+                        startedEngineForTest = await _llamaManager.StartFromBundleAsync(
+                            ConfigService.SummarizationEngineFolder,
+                            enginePort,
+                            cpuOnly,
+                            _logger);
+                        if (!startedEngineForTest)
+                        {
+                            _lblLlmTestResult.ForeColor = Color.FromArgb(200, 50, 50);
+                            _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmFailed, "Failed to start Kerkenez Engine. Check Live Logs.");
+                            return;
+                        }
+                    }
+                }
+
+                _logger.Report($"Testing LLM connection for backend '{tempSettings.AiBackend}' (Model: '{tempSettings.GetEffectiveModelName()}')...");
+
+                var sw = Stopwatch.StartNew();
+                bool ok = await _llmService.TestConnectionAsync(tempSettings);
+                sw.Stop();
+
+                if (ok)
+                {
+                    _lblLlmTestResult.ForeColor = Color.FromArgb(46, 175, 75);
+                    _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmSuccess, sw.ElapsedMilliseconds, tempSettings.GetEffectiveModelName());
+                    _logger.Report($"LLM connection test SUCCESS ({sw.ElapsedMilliseconds}ms). Response verified.");
+                }
+                else
+                {
+                    _lblLlmTestResult.ForeColor = Color.FromArgb(200, 50, 50);
+                    _lblLlmTestResult.Text = Lang.Format(StringKeys.SettingsTestLlmFailed, "Server not reachable or invalid model name/key.");
+                    _logger.Report("LLM connection test FAILED: Server not reachable or invalid model name/key.");
+                }
+            }
+            finally
+            {
+                if (startedEngineForTest && !tempSettings.KerkenezEngineKeepInMemory && _llamaManager != null)
+                {
+                    _llamaManager.Stop(_logger);
+                }
+                if (!IsDisposed) _btnTestLlm.Enabled = true;
+            }
         }
 
         public void LoadSettings()
         {
             var s = _configService.Settings;
 
-            SelectBackend(s.AiBackend);
             _chkDisableAiOnBattery.Checked = s.DisableAiOnBattery;
+            PopulateEngineDeviceCombo(s.KerkenezEngineDevice);
+            _chkEngineKeepInMemory.Checked = s.KerkenezEngineKeepInMemory;
+            _chkAutoSummarizeAtLaunch.Checked = s.AutoSummarizeAllAtLaunch;
+            _numEnginePort.Value = Math.Clamp(s.KerkenezEnginePort, _numEnginePort.Minimum, _numEnginePort.Maximum);
+            SelectBackend(s.AiBackend);
 
             _txtModelPath.Text = s.LlamaModelPath;
             _numPort.Value = Math.Clamp(s.LlamaServerPort, _numPort.Minimum, _numPort.Maximum);
@@ -1289,6 +2251,13 @@ namespace KerkenezNews.UI.Tabs
             s.AiBackend = _selectedAiBackend;
             s.DisableAiOnBattery = _chkDisableAiOnBattery.Checked;
 
+            string prevDevice = s.KerkenezEngineDevice;
+            int prevEnginePort = s.KerkenezEnginePort;
+            s.KerkenezEngineDevice = (_cboEngineDevice.SelectedItem as ComboBoxItem)?.Value ?? "Gpu";
+            s.KerkenezEngineKeepInMemory = _chkEngineKeepInMemory.Checked;
+            s.KerkenezEnginePort = (int)_numEnginePort.Value;
+            s.AutoSummarizeAllAtLaunch = _chkAutoSummarizeAtLaunch.Checked;
+
             s.LlamaModelPath = _txtModelPath.Text.Trim();
             s.LlamaServerPort = (int)_numPort.Value;
             s.LlamaGpuLayers = (int)_numGpuLayers.Value;
@@ -1300,7 +2269,14 @@ namespace KerkenezNews.UI.Tabs
             s.KeepModelInVram = _chkKeepModelInVram.Checked;
             s.InstantVramUnload = !_chkKeepModelInVram.Checked;
 
-            if (!s.KeepModelInVram && _llamaManager != null && _llamaManager.IsRunning)
+            bool shouldStopOwnedServer =
+                (s.IsKerkenezEngine && (!s.KerkenezEngineKeepInMemory ||
+                    !string.Equals(prevDevice, s.KerkenezEngineDevice, StringComparison.OrdinalIgnoreCase) ||
+                    prevEnginePort != s.KerkenezEnginePort)) ||
+                (string.Equals(s.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) && !s.KeepModelInVram) ||
+                s.IsAiDisabled;
+
+            if (shouldStopOwnedServer && _llamaManager != null && _llamaManager.IsRunning)
             {
                 _llamaManager.Stop(_logger);
             }
@@ -1397,7 +2373,9 @@ namespace KerkenezNews.UI.Tabs
 
         public void ApplyLocalization()
         {
-            _lblSecLlm.Text = "🤖 " + Lang.T(StringKeys.SettingsSecLlm);
+            _lblSecLlm.Text = "🤖  " + Lang.T(StringKeys.SettingsSecLlm);
+            if (_lblBackend != null) _lblBackend.Text = Lang.T(StringKeys.SettingsBackend);
+            if (_lblSecBattery != null) _lblSecBattery.Text = "🔋  " + Lang.T(StringKeys.SettingsSecBattery);
             _lblSecFeeds.Text = "📰 " + Lang.T(StringKeys.SettingsSecFeeds);
             _lblSecLang.Text = "🌐 " + Lang.T(StringKeys.SettingsSecLanguage);
             _lblSecUi.Text = "🖥️ " + Lang.T(StringKeys.SettingsSecUi);
@@ -1418,11 +2396,66 @@ namespace KerkenezNews.UI.Tabs
             if (_lblSecAskMorePrompt != null) _lblSecAskMorePrompt.Text = "💬 " + Lang.T(StringKeys.SettingsSecAskMorePrompt);
             if (_lblAskMorePromptDesc != null) _lblAskMorePromptDesc.Text = Lang.T(StringKeys.SettingsAskMorePromptDesc);
 
+            if (_btnBackendKerkenez != null) _btnBackendKerkenez.Text = Lang.T(StringKeys.SettingsBackendKerkenez);
             _btnBackendLlama.Text = Lang.T(StringKeys.SettingsBackendLlama);
             _btnBackendOllama.Text = Lang.T(StringKeys.SettingsBackendOllama);
             _btnBackendCloud.Text = Lang.T(StringKeys.SettingsBackendCloud);
             _btnBackendNoAi.Text = Lang.T(StringKeys.SettingsBackendNoAi);
-            _chkDisableAiOnBattery.Text = Lang.T(StringKeys.SettingsBatteryDesc);
+
+            if (_lblWarnTitle != null) _lblWarnTitle.Text = Lang.T(StringKeys.SettingsBatteryWarnTitle);
+            if (_lblWarnDesc != null) _lblWarnDesc.Text = Lang.T(StringKeys.SettingsBatteryWarnDesc);
+            AdjustBatteryWarningHeight();
+
+            if (_lblEngineInfo != null) _lblEngineInfo.Text = Lang.T(StringKeys.SettingsEngineInfo);
+            if (_btnEngineInstall != null) _btnEngineInstall.Text = Lang.T(StringKeys.SettingsEngineInstallBtn);
+            if (_btnEngineCheckUpdate != null) _btnEngineCheckUpdate.Text = Lang.T(StringKeys.SettingsEngineCheckUpdateBtn);
+            if (_lblEngineRunOn != null) _lblEngineRunOn.Text = Lang.T(StringKeys.SettingsEngineRunOn);
+            if (_cboEngineDevice != null)
+            {
+                string currentDev = (_cboEngineDevice.SelectedItem as ComboBoxItem)?.Value ?? "Gpu";
+                PopulateEngineDeviceCombo(currentDev);
+            }
+            if (_chkEngineKeepInMemory != null) _chkEngineKeepInMemory.Text = Lang.T(StringKeys.SettingsEngineKeepInMemory);
+            if (_chkAutoSummarizeAtLaunch != null) _chkAutoSummarizeAtLaunch.Text = Lang.T(StringKeys.SettingsEngineSummarizeAtLaunch);
+            if (_lblEnginePort != null) _lblEnginePort.Text = Lang.T(StringKeys.SettingsEnginePort);
+            if (_lblEnginePortHint != null) _lblEnginePortHint.Text = Lang.T(StringKeys.SettingsEnginePortHint);
+            UpdateEngineStatusUi();
+
+            if (_lblModel != null) _lblModel.Text = Lang.T(StringKeys.SettingsModel);
+            if (_lblLayers != null) _lblLayers.Text = Lang.T(StringKeys.SettingsLayers);
+            if (_lblPort != null) _lblPort.Text = Lang.T(StringKeys.SettingsPort);
+            if (_lblContextSize != null) _lblContextSize.Text = Lang.T(StringKeys.SettingsContextSize);
+            if (_lblOllamaInfo != null) _lblOllamaInfo.Text = "💡 " + Lang.T(StringKeys.SettingsOllamaInfo);
+            if (_lblOllamaUrl != null) _lblOllamaUrl.Text = Lang.T(StringKeys.SettingsOllamaUrl);
+            if (_lblOllamaModel != null) _lblOllamaModel.Text = Lang.T(StringKeys.SettingsOllamaModel);
+            if (_lblOllamaSuggestions != null) _lblOllamaSuggestions.Text = Lang.T(StringKeys.SettingsSuggestions);
+            if (_lblPreset != null) _lblPreset.Text = Lang.T(StringKeys.SettingsPreset);
+            if (_lblCloudUrl != null) _lblCloudUrl.Text = Lang.T(StringKeys.SettingsCloudUrl);
+            if (_lblApiKey != null) _lblApiKey.Text = Lang.T(StringKeys.SettingsApiKey);
+            if (_lblCloudModel != null) _lblCloudModel.Text = Lang.T(StringKeys.SettingsCloudModel);
+            if (_btnToggleKeyVisibility != null)
+            {
+                _btnToggleKeyVisibility.Text = _isApiKeyVisible
+                    ? ("🔒 " + Lang.T(StringKeys.SettingsCloudHide))
+                    : ("👁️ " + Lang.T(StringKeys.SettingsCloudShow));
+            }
+            if (_lblNoticeHeader != null) _lblNoticeHeader.Text = Lang.T(StringKeys.SettingsNoAiNoticeHeader);
+            if (_lblNoticeText != null) _lblNoticeText.Text = Lang.T(StringKeys.SettingsNoAiNoticeText);
+            AdjustNoAiNoticeHeight();
+            if (_lblTemp != null) _lblTemp.Text = Lang.T(StringKeys.SettingsTemp);
+            if (_lblTempDesc != null) _lblTempDesc.Text = Lang.T(StringKeys.SettingsTempDesc);
+            if (_lblTokens != null) _lblTokens.Text = Lang.T(StringKeys.SettingsTokens);
+            if (_lblTokensDesc != null) _lblTokensDesc.Text = Lang.T(StringKeys.SettingsTokensDesc);
+            if (_lblTokenTip != null) _lblTokenTip.Text = Lang.T(StringKeys.SettingsTokenTip);
+            if (_lblSummaryCharsHeader != null) _lblSummaryCharsHeader.Text = Lang.T(StringKeys.SettingsSummaryCharsHeader);
+            if (_lblSummaryCharsDesc != null) _lblSummaryCharsDesc.Text = Lang.T(StringKeys.SettingsSummaryCharsDesc);
+            if (_lblCharPresets != null) _lblCharPresets.Text = Lang.T(StringKeys.SettingsCharPresets);
+            if (_chkUnlimitedArticleChars != null) _chkUnlimitedArticleChars.Text = Lang.T(StringKeys.SettingsUnlimitedChars);
+            if (_btnCharPreset14k != null) _btnCharPreset14k.Text = Lang.T(StringKeys.SettingsCharPreset14kDefault);
+            if (_btnCharPresetInf != null) _btnCharPresetInf.Text = Lang.T(StringKeys.SettingsCharPresetUnlimited);
+
+            _chkDisableAiOnBattery.Text = Lang.T(StringKeys.SettingsBatteryCheckTitle);
+            if (_lblBatteryDesc != null) _lblBatteryDesc.Text = Lang.T(StringKeys.SettingsBatteryDesc);
             _btnBrowseModel.Text = Lang.T(StringKeys.SettingsBrowse);
             _chkAutoStart.Text = Lang.T(StringKeys.SettingsAutoStart);
             _chkPreloadOnStartup.Text = Lang.T(StringKeys.SettingsPreloadOnStartup);

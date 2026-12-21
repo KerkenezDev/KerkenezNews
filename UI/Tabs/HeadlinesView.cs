@@ -2296,6 +2296,58 @@ namespace KerkenezNews.UI.Tabs
             }
         }
 
+        private async Task<bool> EnsureLocalServerRunningAsync(string contextLabel, CancellationToken ct = default)
+        {
+            var settings = _configService.Settings;
+            if (settings.IsKerkenezEngine)
+            {
+                var status = SummarizationEngineInstallerService.GetStatus();
+                if (!status.IsInstalled)
+                {
+                    _logger.Report("[AI] Kerkenez Engine is not installed. Go to Settings > AI Engine to install it.");
+                    return false;
+                }
+
+                bool cpuOnly = string.Equals(settings.KerkenezEngineDevice, "Cpu", StringComparison.OrdinalIgnoreCase);
+                _logger.Report($"[AI] Ensuring Kerkenez Engine is running for {contextLabel}...");
+                return await _llamaManager.StartFromBundleAsync(
+                    ConfigService.SummarizationEngineFolder,
+                    settings.KerkenezEnginePort,
+                    cpuOnly,
+                    _logger,
+                    ct);
+            }
+
+            if (string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
+                settings.AutoStartLlamaServer &&
+                !_llamaManager.IsRunning)
+            {
+                _logger.Report($"[AI] Starting llama-server for {contextLabel}...");
+                return await _llamaManager.StartAsync(
+                    settings.LlamaModelPath,
+                    settings.LlamaServerPort,
+                    settings.LlamaGpuLayers,
+                    settings.LlamaContextSize,
+                    _logger,
+                    ct);
+            }
+
+            return true;
+        }
+
+        private static bool ShouldUnloadLocalServerAfterTask(AppSettings settings)
+        {
+            if (settings.IsKerkenezEngine)
+            {
+                return !settings.KerkenezEngineKeepInMemory;
+            }
+            if (string.Equals(settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+            {
+                return !settings.KeepModelInVram || settings.InstantVramUnload;
+            }
+            return false;
+        }
+
         private async Task TriggerAutoSummaryAsync(NewsArticle article)
         {
             bool semaphoreAcquired = false;
@@ -2310,20 +2362,7 @@ namespace KerkenezNews.UI.Tabs
 
                 if (token.IsCancellationRequested || this.IsDisposed) return;
 
-                // Auto-start llama-server if selected and not running
-                if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
-                    _configService.Settings.AutoStartLlamaServer &&
-                    !_llamaManager.IsRunning)
-                {
-                    _logger.Report("[AI] Starting llama-server for auto-summary...");
-                    await _llamaManager.StartAsync(
-                        _configService.Settings.LlamaModelPath,
-                        _configService.Settings.LlamaServerPort,
-                        _configService.Settings.LlamaGpuLayers,
-                        _configService.Settings.LlamaContextSize,
-                        _logger,
-                        token);
-                }
+                await EnsureLocalServerRunningAsync("auto-summary", token);
 
                 if (token.IsCancellationRequested) return;
 
@@ -2348,9 +2387,9 @@ namespace KerkenezNews.UI.Tabs
                     if (this.InvokeRequired) this.BeginInvoke(updateUi);
                     else updateUi();
 
-                    if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                    if (!_isBatchSummarizing && ShouldUnloadLocalServerAfterTask(_configService.Settings))
                     {
-                        _logger.Report("[AI] Unloading model from VRAM as configured (KeepModelInVram=false)...");
+                        _logger.Report("[AI] Unloading local AI model from memory as configured...");
                         _llamaManager.Stop(_logger);
                     }
                 }
@@ -2360,7 +2399,7 @@ namespace KerkenezNews.UI.Tabs
             catch (RateLimitExceededException rle)
             {
                 _logger.Report($"[AI] Auto-summary paused due to Cloud rate limit for '{article.Title}': {rle.Message}");
-                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                if (!_isBatchSummarizing && ShouldUnloadLocalServerAfterTask(_configService.Settings))
                 {
                     _llamaManager.Stop(_logger);
                 }
@@ -2378,7 +2417,7 @@ namespace KerkenezNews.UI.Tabs
             catch (Exception ex)
             {
                 _logger.Report($"[AI] Auto-summary error for '{article.Title}': {ex.Message}");
-                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                if (!_isBatchSummarizing && ShouldUnloadLocalServerAfterTask(_configService.Settings))
                 {
                     _llamaManager.Stop(_logger);
                 }
@@ -2422,19 +2461,7 @@ namespace KerkenezNews.UI.Tabs
                 semaphoreAcquired = true;
                 if (this.IsDisposed) return;
 
-                // Start llama-server if needed
-                if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
-                    _configService.Settings.AutoStartLlamaServer &&
-                    !_llamaManager.IsRunning)
-                {
-                    _logger.Report("[AI] Starting llama-server for single article summary...");
-                    await _llamaManager.StartAsync(
-                        _configService.Settings.LlamaModelPath,
-                        _configService.Settings.LlamaServerPort,
-                        _configService.Settings.LlamaGpuLayers,
-                        _configService.Settings.LlamaContextSize,
-                        _logger);
-                }
+                await EnsureLocalServerRunningAsync("single article summary");
 
                 _logger.Report($"[AI] Summarizing article: '{targetArticle.Title}' via {_configService.Settings.GetBackendDisplayName()}");
                 string summary = await _llmService.SummarizeArticleAsync(targetArticle, _configService.Settings);
@@ -2460,9 +2487,9 @@ namespace KerkenezNews.UI.Tabs
             }
             finally
             {
-                if (!_isBatchSummarizing && (!_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload))
+                if (!_isBatchSummarizing && ShouldUnloadLocalServerAfterTask(_configService.Settings))
                 {
-                    _logger.Report("[AI] Unloading model from VRAM as configured (KeepModelInVram=false)...");
+                    _logger.Report("[AI] Unloading local AI model from memory as configured...");
                     _llamaManager.Stop(_logger);
                 }
 
@@ -2492,10 +2519,11 @@ namespace KerkenezNews.UI.Tabs
             }
         }
 
-        private async Task SummarizeAllUnsummarizedAsync()
+        public async Task SummarizeAllUnsummarizedAsync(bool isLaunchAutoRun = false)
         {
             if (_batchSummaryCts != null)
             {
+                if (isLaunchAutoRun) return;
                 _batchSummaryCts.Cancel();
                 _logger.Report("[AI] Cancelling batch summarization...");
                 _btnSummarizeAll.Text = "⏳ Stopping...";
@@ -2505,7 +2533,23 @@ namespace KerkenezNews.UI.Tabs
 
             if (_configService.Settings.IsAiDisabled)
             {
-                MessageBox.Show("AI backend is disabled in Settings.", "AI Disabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (!isLaunchAutoRun)
+                {
+                    MessageBox.Show("AI backend is disabled in Settings.", "AI Disabled", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                return;
+            }
+
+            if (_configService.Settings.IsKerkenezEngine && !SummarizationEngineInstallerService.GetStatus().IsInstalled)
+            {
+                if (isLaunchAutoRun)
+                {
+                    _logger.Report("[AI] Skipping launch summarization because Kerkenez Engine is not installed yet.");
+                }
+                else
+                {
+                    MessageBox.Show("Kerkenez Engine is not installed. Go to Settings > AI Engine to install it.", "Kerkenez Engine", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
                 return;
             }
 
@@ -2515,7 +2559,14 @@ namespace KerkenezNews.UI.Tabs
 
             if (unsummarized.Count == 0)
             {
-                MessageBox.Show(Lang.T(StringKeys.HeadSummarizeAllNone), "Summarize All", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (!isLaunchAutoRun)
+                {
+                    MessageBox.Show(Lang.T(StringKeys.HeadSummarizeAllNone), "Summarize All", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    _logger.Report("[AI] All displayed articles are already summarized at launch.");
+                }
                 return;
             }
 
@@ -2530,30 +2581,26 @@ namespace KerkenezNews.UI.Tabs
             _progressBar.Maximum = unsummarized.Count;
             _progressBar.Value = 0;
 
-            bool startedLlama = false;
             _isBatchSummarizing = true;
             try
             {
-                if (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
-                    _configService.Settings.AutoStartLlamaServer &&
-                    !_llamaManager.IsRunning)
+                if (_configService.Settings.IsKerkenezEngine ||
+                    (string.Equals(_configService.Settings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase) &&
+                     _configService.Settings.AutoStartLlamaServer &&
+                     !_llamaManager.IsRunning))
                 {
                     bool initSemAcquired = false;
                     try
                     {
                         await _summaryQueueSemaphore.WaitAsync(token);
                         initSemAcquired = true;
-                        if (!token.IsCancellationRequested && !_llamaManager.IsRunning)
+                        if (!token.IsCancellationRequested)
                         {
-                            _logger.Report("[AI] Starting llama-server for batch summarization...");
-                            startedLlama = true;
-                            await _llamaManager.StartAsync(
-                                _configService.Settings.LlamaModelPath,
-                                _configService.Settings.LlamaServerPort,
-                                _configService.Settings.LlamaGpuLayers,
-                                _configService.Settings.LlamaContextSize,
-                                _logger,
-                                token);
+                            bool serverOk = await EnsureLocalServerRunningAsync("batch summarization", token);
+                            if (!serverOk)
+                            {
+                                return;
+                            }
                         }
                     }
                     finally
@@ -2566,7 +2613,10 @@ namespace KerkenezNews.UI.Tabs
                 }
 
                 int processed = 0;
-                int batchSize = Math.Clamp(_configService.Settings.BatchSummarizeSize, 1, 10);
+                // Force single-article sequential mode for KerkenezEngine (skip batch summarize)
+                int batchSize = _configService.Settings.IsKerkenezEngine
+                    ? 1
+                    : Math.Clamp(_configService.Settings.BatchSummarizeSize, 1, 10);
                 int consecutiveRateLimits = 0;
 
                 if (batchSize <= 1)
@@ -2748,7 +2798,7 @@ namespace KerkenezNews.UI.Tabs
                 }
 
                 _logger.Report($"[AI] Batch summarization completed. Processed {processed} of {unsummarized.Count} articles.");
-                if (!token.IsCancellationRequested)
+                if (!token.IsCancellationRequested && !isLaunchAutoRun)
                 {
                     MessageBox.Show(Lang.Format(StringKeys.HeadSummarizeAllDone, processed), "Summarize All", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
@@ -2760,7 +2810,10 @@ namespace KerkenezNews.UI.Tabs
             catch (Exception ex)
             {
                 _logger.Report($"[AI] Batch summarization error: {ex.Message}");
-                MessageBox.Show($"Batch summarization error: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!isLaunchAutoRun)
+                {
+                    MessageBox.Show($"Batch summarization error: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
             finally
             {
@@ -2768,11 +2821,11 @@ namespace KerkenezNews.UI.Tabs
                 _isRateLimitCooldownActive = false;
                 _rateLimitRemainingSeconds = 0;
 
-                if (startedLlama || !_configService.Settings.KeepModelInVram || _configService.Settings.InstantVramUnload)
+                if (ShouldUnloadLocalServerAfterTask(_configService.Settings))
                 {
                     if (_summaryQueueSemaphore.CurrentCount > 0)
                     {
-                        _logger.Report("[AI] Unloading model from VRAM as configured...");
+                        _logger.Report("[AI] Unloading local AI model from memory as configured...");
                         _llamaManager.Stop(_logger);
                     }
                 }

@@ -82,19 +82,18 @@ namespace KerkenezNews.Cli
                         if (allowStartLlama &&
                             !startedLlamaHere &&
                             llamaManager != null &&
-                            string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+                            (effectiveSettings.IsKerkenezEngine ||
+                             string.Equals(effectiveSettings.AiBackend, "LlamaCpp", StringComparison.OrdinalIgnoreCase)))
                         {
-                            bool ready = await llamaManager.StartAsync(
-                                effectiveSettings.LlamaModelPath,
-                                effectiveSettings.LlamaServerPort,
-                                effectiveSettings.LlamaGpuLayers,
-                                effectiveSettings.LlamaContextSize,
-                                logger: null,
+                            bool ready = await CliCommands.StartLocalLlamaIfNeededAsync(
+                                llamaManager,
+                                effectiveSettings,
                                 ct).ConfigureAwait(false);
 
                             if (!ready)
                             {
-                                db.FailSummaryJob(job.Id, "Failed to start llama-server with --start-llama.");
+                                string label = effectiveSettings.IsKerkenezEngine ? "Kerkenez Engine" : "llama-server";
+                                db.FailSummaryJob(job.Id, $"Failed to start {label} with --start-llama.");
                                 continue;
                             }
                             startedLlamaHere = true;

@@ -78,11 +78,19 @@ namespace KerkenezNews.UI
                     catch { }
                 }
 
-                // Preload AI model on startup if enabled
+                // Preload AI model on startup if enabled (LlamaCpp)
                 _ = _headlinesView.CheckAndPreloadModelAsync();
 
                 // Initial auto-sync on launch
                 await _headlinesView.SyncFeedsAsync();
+
+                // Summarize unsummarized articles at launch if configured
+                if (!this.IsDisposed &&
+                    _configService.Settings.AutoSummarizeAllAtLaunch &&
+                    !_configService.Settings.IsAiDisabled)
+                {
+                    _ = _headlinesView.SummarizeAllUnsummarizedAsync(isLaunchAutoRun: true);
+                }
             };
 
             this.Activated += (s, e) => _storageService.RefreshIfExternallyModified();
@@ -308,11 +316,36 @@ namespace KerkenezNews.UI
             else
             {
                 string backendType = _configService.Settings.AiBackend;
-                aiStatus = string.Equals(backendType, "LlamaCpp", StringComparison.OrdinalIgnoreCase)
-                    ? (_llamaManager.IsRunning
+                if (_configService.Settings.IsKerkenezEngine)
+                {
+                    var engineStatus = SummarizationEngineInstallerService.GetStatus();
+                    if (!engineStatus.IsInstalled)
+                    {
+                        aiStatus = Lang.T(StringKeys.StatusEngineNotInstalled);
+                    }
+                    else if (_llamaManager.IsRunning)
+                    {
+                        aiStatus = _configService.Settings.KerkenezEngineKeepInMemory
+                            ? Lang.T(StringKeys.StatusEngineReady)
+                            : Lang.T(StringKeys.StatusEngineOnDemand);
+                    }
+                    else
+                    {
+                        aiStatus = Lang.T(StringKeys.StatusEngineIdle);
+                    }
+                }
+                else if (string.Equals(backendType, "LlamaCpp", StringComparison.OrdinalIgnoreCase))
+                {
+                    aiStatus = _llamaManager.IsRunning
                         ? (_configService.Settings.KeepModelInVram ? Lang.T(StringKeys.StatusModelLoaded) : Lang.T(StringKeys.StatusOnDemandVram))
-                        : Lang.T(StringKeys.StatusVramFree))
-                    : (string.Equals(backendType, "Ollama", StringComparison.OrdinalIgnoreCase) ? Lang.T(StringKeys.StatusOllamaActive) : Lang.T(StringKeys.StatusCloudActive));
+                        : Lang.T(StringKeys.StatusVramFree);
+                }
+                else
+                {
+                    aiStatus = string.Equals(backendType, "Ollama", StringComparison.OrdinalIgnoreCase)
+                        ? Lang.T(StringKeys.StatusOllamaActive)
+                        : Lang.T(StringKeys.StatusCloudActive);
+                }
             }
 
             _lblMetrics.Text = Lang.Format(StringKeys.StatusFeedsBackend, activeFeeds, aiStatus);
