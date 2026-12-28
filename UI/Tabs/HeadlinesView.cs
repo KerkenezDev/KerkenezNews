@@ -2009,9 +2009,7 @@ namespace KerkenezNews.UI.Tabs
             UpdateSummaryBoxCooldownUi();
 
             // Unconditionally auto-fetch full web content in background if article is empty, teaser, or aggregator link
-            bool needsFullWebStory = string.IsNullOrWhiteSpace(article.ContentClean) ||
-                                     article.ContentClean.Length < 350 ||
-                                     article.ContentClean.StartsWith("Hacker News Discussion", StringComparison.OrdinalIgnoreCase);
+            bool needsFullWebStory = NeedsFullWebStory(article);
 
             if (needsFullWebStory &&
                 !string.IsNullOrWhiteSpace(article.Url) &&
@@ -2072,6 +2070,56 @@ namespace KerkenezNews.UI.Tabs
             string author = string.IsNullOrWhiteSpace(article.Author) ? "Unknown" : article.Author;
             string date = article.PublishedUtc.ToLocalTime().ToString("g");
             _lblArticleMeta.Text = $"{Lang.T(StringKeys.HeadMetaSource)} {article.FeedName}   •   {Lang.T(StringKeys.HeadMetaAuthor)} {author}   •   {Lang.T(StringKeys.HeadMetaPublished)} {date}   •   ~{article.EstimatedReadingMinutes} {Lang.T(StringKeys.HeadMetaReadTime)}";
+        }
+
+        private static bool NeedsFullWebStory(NewsArticle article)
+        {
+            return string.IsNullOrWhiteSpace(article.ContentClean) ||
+                   article.ContentClean.Length < 350 ||
+                   article.ContentClean.StartsWith("Hacker News Discussion", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task EnsureFullArticleContentForSummaryAsync(NewsArticle article, CancellationToken ct)
+        {
+            if (!_configService.Settings.AutoFetchFullWebContent ||
+                !NeedsFullWebStory(article) ||
+                string.IsNullOrWhiteSpace(article.Url) ||
+                !article.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            try
+            {
+                _logger.Report($"[Reader] Fetching full web story before summary for '{article.Title}' -> {article.Url}...");
+                string fullText = await _parserService.FetchFullArticleTextAsync(article.Url, ct);
+                if (!string.IsNullOrWhiteSpace(fullText) && fullText.Length > (article.ContentClean?.Length ?? 0))
+                {
+                    article.ContentClean = fullText;
+                    _storageService.UpdateArticle(article);
+                    _logger.Report($"[Reader] Successfully extracted {fullText.Length} chars for '{article.Title}'.");
+
+                    Action updateUi = () =>
+                    {
+                        if (!this.IsDisposed && _currentArticle?.Id == article.Id)
+                        {
+                            RenderArticleBody(article);
+                            UpdateArticleMetaLabel(article);
+                        }
+                    };
+
+                    if (this.InvokeRequired) this.BeginInvoke(updateUi);
+                    else updateUi();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Report($"[Reader] Full article fetch before summary skipped for '{article.Title}': {ex.Message}");
+            }
         }
 
         private async Task FetchFullArticleInBackgroundAsync(NewsArticle article, bool force = false)
@@ -2454,6 +2502,8 @@ namespace KerkenezNews.UI.Tabs
             SetSummaryStatusMessage(Lang.T(StringKeys.HeadAiSummarizing));
             _middleSplit.Panel2Collapsed = false;
 
+            await EnsureFullArticleContentForSummaryAsync(targetArticle, CancellationToken.None);
+
             bool semaphoreAcquired = false;
             try
             {
@@ -2626,6 +2676,9 @@ namespace KerkenezNews.UI.Tabs
                         if (token.IsCancellationRequested) break;
 
                         var article = unsummarized[i];
+                        await EnsureFullArticleContentForSummaryAsync(article, token);
+                        if (token.IsCancellationRequested) break;
+
                         _logger.Report($"[AI] ({i + 1}/{unsummarized.Count}) Summarizing: '{article.Title}' [{article.FeedName}]");
 
                         string summary;
@@ -2714,6 +2767,35 @@ namespace KerkenezNews.UI.Tabs
 
                         var batch = unsummarized.Skip(i).Take(batchSize).ToList();
                         int batchEnd = Math.Min(i + batch.Count, unsummarized.Count);
+
+                        if (_configService.Settings.AutoFetchFullWebContent)
+                        {
+                            var toFetch = batch
+                                .Where(a => NeedsFullWebStory(a) &&
+                                            !string.IsNullOrWhiteSpace(a.Url) &&
+                                            a.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                                .ToList();
+
+                            if (toFetch.Count > 0)
+                            {
+                                using var fetchGate = new SemaphoreSlim(3, 3);
+                                var fetchTasks = toFetch.Select(async art =>
+                                {
+                                    await fetchGate.WaitAsync(token);
+                                    try
+                                    {
+                                        await EnsureFullArticleContentForSummaryAsync(art, token);
+                                    }
+                                    finally
+                                    {
+                                        fetchGate.Release();
+                                    }
+                                }).ToList();
+                                await Task.WhenAll(fetchTasks);
+                            }
+                        }
+
+                        if (token.IsCancellationRequested) break;
                         _logger.Report($"[AI] Batch ({i + 1}-{batchEnd}/{unsummarized.Count}) Summarizing {batch.Count} articles...");
 
                         try

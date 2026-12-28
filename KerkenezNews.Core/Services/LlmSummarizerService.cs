@@ -37,31 +37,69 @@ namespace KerkenezNews.Services
             if (string.IsNullOrWhiteSpace(fullBody))
                 return "(No text content in this article)";
 
-            if (maxChars <= 0 || fullBody.Length <= maxChars)
-                return fullBody;
+            string sanitized = SanitizeBodyForLlm(fullBody);
+            if (string.IsNullOrWhiteSpace(sanitized))
+                return "(No text content in this article)";
+
+            if (maxChars <= 0 || sanitized.Length <= maxChars)
+                return sanitized;
 
             const string middleMarker = "\r\n\r\n... [Middle article content truncated for AI context length limit] ...\r\n\r\n";
 
             if (maxChars < 240)
             {
-                return fullBody.Substring(0, maxChars).TrimEnd() + "\r\n\r\n... [Remaining article content truncated for AI context length limit]";
+                return sanitized.Substring(0, maxChars).TrimEnd() + "\r\n\r\n... [Remaining article content truncated for AI context length limit]";
             }
 
             // Smart head + tail truncation (~70% head for lead/core facts, ~30% tail for conclusion/outlook)
             int headBudget = (int)Math.Round(maxChars * 0.70);
             int tailBudget = Math.Max(60, maxChars - headBudget);
 
-            int headEnd = FindCleanEndBoundary(fullBody, headBudget);
-            int tailStart = FindCleanStartBoundary(fullBody, fullBody.Length - tailBudget);
+            int headEnd = FindCleanEndBoundary(sanitized, headBudget);
+            int tailStart = FindCleanStartBoundary(sanitized, sanitized.Length - tailBudget);
 
             if (tailStart <= headEnd)
+            {
+                return sanitized;
+            }
+
+            string head = sanitized.Substring(0, headEnd).TrimEnd();
+            string tail = sanitized.Substring(tailStart).TrimStart();
+            return head + middleMarker + tail;
+        }
+
+        private static string SanitizeBodyForLlm(string fullBody)
+        {
+            bool hasMarkdownLinkOrImage =
+                fullBody.Contains("](http", StringComparison.OrdinalIgnoreCase) ||
+                fullBody.Contains("](mailto:", StringComparison.OrdinalIgnoreCase) ||
+                fullBody.Contains("![", StringComparison.Ordinal);
+
+            bool hasBulletLine =
+                fullBody.StartsWith("- ", StringComparison.Ordinal) ||
+                fullBody.StartsWith("* ", StringComparison.Ordinal) ||
+                fullBody.StartsWith("• ", StringComparison.Ordinal) ||
+                fullBody.Contains("\n- ", StringComparison.Ordinal) ||
+                fullBody.Contains("\n* ", StringComparison.Ordinal) ||
+                fullBody.Contains("\n• ", StringComparison.Ordinal);
+
+            if (!hasMarkdownLinkOrImage && !hasBulletLine)
             {
                 return fullBody;
             }
 
-            string head = fullBody.Substring(0, headEnd).TrimEnd();
-            string tail = fullBody.Substring(tailStart).TrimStart();
-            return head + middleMarker + tail;
+            bool usesCrLf = fullBody.Contains("\r\n", StringComparison.Ordinal);
+            string normalized = fullBody.Replace("\r\n", "\n").Replace('\r', '\n');
+
+            var trimmedLines = ArticleContentExtractor.TrimEdgeNavigationRuns(normalized.Split('\n'));
+            string result = string.Join("\n", trimmedLines);
+
+            // Strip Markdown images and unwrap Markdown links to label text so long URLs don't waste LLM tokens
+            result = Regex.Replace(result, @"!\[([^\]]*)\]\((?:<[^>]+>|[^)]+)\)", "$1");
+            result = Regex.Replace(result, @"\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)", "$1");
+
+            result = Regex.Replace(result, @"\n{3,}", "\n\n").Trim();
+            return usesCrLf ? result.Replace("\n", "\r\n") : result;
         }
 
         private static int FindCleanEndBoundary(string text, int maxEnd)

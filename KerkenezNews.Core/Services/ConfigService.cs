@@ -105,7 +105,7 @@ namespace KerkenezNews.Services
             }
             catch { }
 
-            return "1.2.0";
+            return "1.2.1";
         }
 
         public ConfigService(string? dataDirectory = null)

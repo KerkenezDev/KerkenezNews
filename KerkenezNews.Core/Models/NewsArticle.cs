@@ -59,7 +59,9 @@ namespace KerkenezNews.Models
             get
             {
                 if (string.IsNullOrWhiteSpace(ContentClean)) return 1;
-                int words = ContentClean.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                string plain = Services.LlmSummarizerService.StripMarkdownToPlainText(ContentClean);
+                if (string.IsNullOrWhiteSpace(plain)) return 1;
+                int words = plain.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
                 return Math.Max(1, (int)Math.Ceiling(words / 200.0));
             }
         }

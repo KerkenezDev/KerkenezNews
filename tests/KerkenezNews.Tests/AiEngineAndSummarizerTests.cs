@@ -251,6 +251,39 @@ namespace KerkenezNews.Tests
         }
 
         [Fact]
+        public void PrepareArticleBodyForSummary_StripsLinkUrlsAndEdgeNavRuns()
+        {
+            string raw =
+                "- [GÜNDEM](https://example.com/gundem)\n" +
+                "- [TÜRKİYE](https://example.com/turkiye)\n" +
+                "- [DÜNYA](https://example.com/dunya)\n" +
+                "- [EKONOMİ](https://example.com/ekonomi)\n\n" +
+                "The central bank published its [quarterly outlook](https://example.com/very/long/report/path?tracking=12345) today, citing steady growth.\n\n" +
+                "Analysts reviewed the [policy summary](https://example.com/policy/details/full-text-2026) and updated forecasts.";
+
+            string prepared = LlmSummarizerService.PrepareArticleBodyForSummary(raw, 14000);
+
+            Assert.DoesNotContain("https://example.com/gundem", prepared);
+            Assert.DoesNotContain("TÜRKİYE", prepared);
+            Assert.DoesNotContain("https://example.com/very/long/report/path", prepared);
+            Assert.Contains("The central bank published its quarterly outlook today", prepared);
+            Assert.Contains("Analysts reviewed the policy summary and updated forecasts.", prepared);
+        }
+
+        [Fact]
+        public void EstimatedReadingMinutes_IgnoresLongMarkdownUrls()
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < 40; i++)
+            {
+                sb.Append($"[word{i}](https://example.com/some/very/long/url/with/many/segments/and/query/parameters?id={i}&ref=feed) ");
+            }
+
+            var article = new NewsArticle { ContentClean = sb.ToString() };
+            Assert.Equal(1, article.EstimatedReadingMinutes);
+        }
+
+        [Fact]
         public async Task SummarizeSingleAndBatch_UseNonContradictoryPromptsAndStripThinkingTags()
         {
             int port = GetFreeTcpPort();
