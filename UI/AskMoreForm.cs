@@ -130,12 +130,8 @@ namespace KerkenezNews.UI
 
         private (double WidthScale, double HeightScale) GetConfiguredWindowRatios()
         {
-            double widthScale = _configService.Settings.WindowWidthScale > 0.1 && _configService.Settings.WindowWidthScale <= 1.0
-                ? _configService.Settings.WindowWidthScale
-                : 0.60;
-            double heightScale = _configService.Settings.WindowHeightScale > 0.1 && _configService.Settings.WindowHeightScale <= 1.0
-                ? _configService.Settings.WindowHeightScale
-                : 0.56;
+            double widthScale = AppSettings.NormalizeWindowScale(_configService.Settings.WindowWidthScale, AppSettings.DefaultWindowWidthScale);
+            double heightScale = AppSettings.NormalizeWindowScale(_configService.Settings.WindowHeightScale, AppSettings.DefaultWindowHeightScale);
             return (widthScale, heightScale);
         }
 

@@ -18,6 +18,7 @@ namespace KerkenezNews.UI.Tabs
         private readonly IProgress<string> _logger;
 
         public event Action? SettingsSaved;
+        public event Action<double, double>? WindowResizeRequested;
 
         private Label _lblSecLlm = null!;
         private Label _lblBackend = null!;
@@ -159,9 +160,12 @@ namespace KerkenezNews.UI.Tabs
         private CheckBox _chkCollapseSidebarByDefault = null!;
         private NumericUpDown _numWindowWidthScale = null!;
         private NumericUpDown _numWindowHeightScale = null!;
+        private Label _lblWindowWidthScale = null!;
+        private Label _lblWindowHeightScale = null!;
         private Button _btnPresetDef = null!;
         private Button _btnPresetComp = null!;
         private Button _btnPresetLrg = null!;
+        private Button _btnResizeWindowNow = null!;
         private NumericUpDown _numHeadlinesPaneWidth = null!;
         private NumericUpDown _numAiSummaryHeight = null!;
         private Label _lblAiSummaryHeightTitle = null!;
@@ -1165,8 +1169,18 @@ namespace KerkenezNews.UI.Tabs
             // 1. Window Scaling
             var pnlWindowScale = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 0, 0, (int)(10 * scale)) };
             var rowScaling = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty };
-            rowScaling.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsWidth), out _numWindowWidthScale, 20, 100, 60, (int)(65 * scale), scale));
-            rowScaling.Controls.Add(CreateInlineNumeric(Lang.T(StringKeys.SettingsHeight), out _numWindowHeightScale, 20, 100, 56, (int)(65 * scale), scale));
+            var pnlWidthScaleNum = CreateInlineNumeric(Lang.T(StringKeys.SettingsWidth), out _numWindowWidthScale, 20, 100, 60, (int)(65 * scale), scale);
+            if (pnlWidthScaleNum.Controls.Count > 0 && pnlWidthScaleNum.Controls[0] is Label lblWidthScale)
+            {
+                _lblWindowWidthScale = lblWidthScale;
+            }
+            var pnlHeightScaleNum = CreateInlineNumeric(Lang.T(StringKeys.SettingsHeight), out _numWindowHeightScale, 20, 100, 56, (int)(65 * scale), scale);
+            if (pnlHeightScaleNum.Controls.Count > 0 && pnlHeightScaleNum.Controls[0] is Label lblHeightScale)
+            {
+                _lblWindowHeightScale = lblHeightScale;
+            }
+            rowScaling.Controls.Add(pnlWidthScaleNum);
+            rowScaling.Controls.Add(pnlHeightScaleNum);
 
             var rowScalePresets = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, (int)(4 * scale), 0, 0) };
             _btnPresetDef = CreateSmallPresetBtn(Lang.T(StringKeys.SettingsPresetDefault), () => { _numWindowWidthScale.Value = 60; _numWindowHeightScale.Value = 56; }, scale);
@@ -1176,8 +1190,23 @@ namespace KerkenezNews.UI.Tabs
             rowScalePresets.Controls.Add(_btnPresetComp);
             rowScalePresets.Controls.Add(_btnPresetLrg);
 
+            _btnResizeWindowNow = new Button
+            {
+                Text = Lang.T(StringKeys.SettingsResizeWindowNow),
+                AutoSize = true,
+                FlatStyle = FlatStyle.System,
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI", 8.75F),
+                Margin = new Padding(0, (int)(6 * scale), 0, 0)
+            };
+            _btnResizeWindowNow.Click += (s, e) =>
+            {
+                WindowResizeRequested?.Invoke((double)(_numWindowWidthScale.Value / 100M), (double)(_numWindowHeightScale.Value / 100M));
+            };
+
             pnlWindowScale.Controls.Add(rowScaling);
             pnlWindowScale.Controls.Add(rowScalePresets);
+            pnlWindowScale.Controls.Add(_btnResizeWindowNow);
             cardUi.Controls.Add(pnlWindowScale);
 
             // 2. Headlines Right Bar (px)
@@ -2323,6 +2352,8 @@ namespace KerkenezNews.UI.Tabs
             s.CollapseSidebarByDefault = _chkCollapseSidebarByDefault.Checked;
             s.WindowWidthScale = (double)(_numWindowWidthScale.Value / 100M);
             s.WindowHeightScale = (double)(_numWindowHeightScale.Value / 100M);
+            s.WindowWidth = 0;
+            s.WindowHeight = 0;
             s.HeadlinesPaneWidth = (int)_numHeadlinesPaneWidth.Value;
             s.AiSummaryPaneHeight = (int)_numAiSummaryHeight.Value;
 
@@ -2477,9 +2508,12 @@ namespace KerkenezNews.UI.Tabs
             if (_lblRetentionDaysTitle != null) _lblRetentionDaysTitle.Text = Lang.T(StringKeys.SettingsArticleRetention);
             if (_lblRetentionHint != null) _lblRetentionHint.Text = Lang.T(StringKeys.SettingsArticleRetentionHelp);
             if (_lblAiSummaryHeightTitle != null) _lblAiSummaryHeightTitle.Text = Lang.T(StringKeys.SettingsAiSummaryHeight);
+            if (_lblWindowWidthScale != null) _lblWindowWidthScale.Text = Lang.T(StringKeys.SettingsWidth);
+            if (_lblWindowHeightScale != null) _lblWindowHeightScale.Text = Lang.T(StringKeys.SettingsHeight);
             if (_btnPresetDef != null) _btnPresetDef.Text = Lang.T(StringKeys.SettingsPresetDefault);
             if (_btnPresetComp != null) _btnPresetComp.Text = Lang.T(StringKeys.SettingsPresetCompact);
             if (_btnPresetLrg != null) _btnPresetLrg.Text = Lang.T(StringKeys.SettingsPresetLarge);
+            if (_btnResizeWindowNow != null) _btnResizeWindowNow.Text = Lang.T(StringKeys.SettingsResizeWindowNow);
             _chkCollapseSidebarByDefault.Text = Lang.T(StringKeys.SettingsCollapseSidebar);
             _btnCreateShortcuts.Text = "🔗 " + Lang.T(StringKeys.SettingsCreateShortcuts);
             _btnResetPrompt.Text = Lang.T(StringKeys.SettingsResetPrompt);

@@ -130,36 +130,8 @@ namespace KerkenezNews.UI
             catch { }
 
             // Window Dimensions Scaling
-            var currentScreen = Screen.FromPoint(Cursor.Position) ?? Screen.PrimaryScreen;
-            var workingArea = currentScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-
-            double widthScale = _configService.Settings.WindowWidthScale > 0.1 && _configService.Settings.WindowWidthScale <= 1.0
-                ? _configService.Settings.WindowWidthScale
-                : 0.60;
-            double heightScale = _configService.Settings.WindowHeightScale > 0.1 && _configService.Settings.WindowHeightScale <= 1.0
-                ? _configService.Settings.WindowHeightScale
-                : 0.56;
-
-            int targetWidth = _configService.Settings.WindowWidth >= 960
-                ? _configService.Settings.WindowWidth
-                : (int)Math.Round(workingArea.Width * widthScale);
-            int targetHeight = _configService.Settings.WindowHeight >= 540
-                ? _configService.Settings.WindowHeight
-                : (int)Math.Round(workingArea.Height * heightScale);
-
-            int minWidth = Math.Min(960, workingArea.Width);
-            int minHeight = Math.Min(540, workingArea.Height);
-
-            targetWidth = Math.Clamp(targetWidth, minWidth, workingArea.Width);
-            targetHeight = Math.Clamp(targetHeight, minHeight, workingArea.Height);
-
-            this.MinimumSize = new Size(minWidth, minHeight);
-            this.Size = new Size(targetWidth, targetHeight);
             this.StartPosition = FormStartPosition.Manual;
-            this.Location = new Point(
-                workingArea.Left + Math.Max(0, (workingArea.Width - targetWidth) / 2),
-                workingArea.Top + Math.Max(0, (workingArea.Height - targetHeight) / 2)
-            );
+            ApplyWindowScale(_configService.Settings.WindowWidthScale, _configService.Settings.WindowHeightScale);
             this.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
             this.BackColor = Color.FromArgb(248, 249, 250);
             this.KeyPreview = true;
@@ -213,6 +185,7 @@ namespace KerkenezNews.UI
                 _headlinesView.ApplyAiModeLayout();
                 UpdateMetrics();
             };
+            _settingsView.WindowResizeRequested += (widthScale, heightScale) => ApplyWindowScale(widthScale, heightScale);
 
             _llamaManager.StateChanged += (running) =>
             {
@@ -250,6 +223,26 @@ namespace KerkenezNews.UI
 
             // Keyboard Shortcuts
             this.KeyDown += OnFormKeyDown;
+        }
+
+        private void ApplyWindowScale(double widthScale, double heightScale)
+        {
+            var currentScreen = (this.IsHandleCreated ? Screen.FromControl(this) : null)
+                                ?? Screen.FromPoint(Cursor.Position)
+                                ?? Screen.PrimaryScreen;
+            var workingArea = currentScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+
+            int minWidth = Math.Min(AppSettings.MinWindowWidth, workingArea.Width);
+            int minHeight = Math.Min(AppSettings.MinWindowHeight, workingArea.Height);
+            var targetBounds = AppSettings.CalculateWindowBounds(workingArea, widthScale, heightScale);
+
+            if (this.WindowState != FormWindowState.Normal)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
+
+            this.MinimumSize = new Size(minWidth, minHeight);
+            this.Bounds = targetBounds;
         }
 
         private void ShowTab(int index)
@@ -430,13 +423,6 @@ namespace KerkenezNews.UI
             _headlinesView.FinalizeTelemetrySession();
             _headlinesView.CancelOperations();
             _telemetryService?.FlushAndShutdown();
-
-            if (this.WindowState == FormWindowState.Normal && this.Width >= 960 && this.Height >= 540)
-            {
-                _configService.Settings.WindowWidth = this.Width;
-                _configService.Settings.WindowHeight = this.Height;
-                _configService.SaveConfig();
-            }
 
             base.OnFormClosing(e);
             _llamaManager.Stop();

@@ -261,6 +261,7 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsPresetCompact] = "Compact (50% × 50%)";
             Strings[StringKeys.SettingsPresetLarge] = "Large (75% × 70%)";
             Strings[StringKeys.SettingsPresetMax] = "Near Max (90% × 85%)";
+            Strings[StringKeys.SettingsResizeWindowNow] = "Resize Window Now";
             Strings[StringKeys.SettingsCollapseSidebar] = "Collapse left sidebar navigation rail by default";
             Strings[StringKeys.SettingsCreateShortcuts] = "Create Desktop and Start Menu Shortcuts";
             Strings[StringKeys.SettingsShortcutsCreated] = "Desktop and Start Menu shortcuts were successfully created!";

@@ -261,6 +261,7 @@ namespace KerkenezNews.Languages
             Strings[StringKeys.SettingsPresetCompact] = "Kompakt (%50 × %50)";
             Strings[StringKeys.SettingsPresetLarge] = "Geniş (%75 × %70)";
             Strings[StringKeys.SettingsPresetMax] = "Tam Boyuta Yakın (%90 × %85)";
+            Strings[StringKeys.SettingsResizeWindowNow] = "Pencereyi Şimdi Boyutlandır";
             Strings[StringKeys.SettingsCollapseSidebar] = "Sol kenar çubuğunu varsayılan olarak daraltılmış başlat";
             Strings[StringKeys.SettingsCreateShortcuts] = "Masaüstü ve Başlat Menüsü Kısayolları Oluştur";
             Strings[StringKeys.SettingsShortcutsCreated] = "Masaüstü ve Başlat Menüsü kısayolları başarıyla oluşturuldu!";

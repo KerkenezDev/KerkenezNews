@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.Text.Json.Serialization;
 using System.Windows.Forms;
@@ -138,14 +139,51 @@ namespace KerkenezNews.Models
         public int TelemetryRetentionDays { get; set; } = 365;
 
         // UI & Layout Options
+        public const double DefaultWindowWidthScale = 0.60;
+        public const double DefaultWindowHeightScale = 0.56;
+        public const double MinWindowScale = 0.20;
+        public const double MaxWindowScale = 1.00;
+        public const int MinWindowWidth = 640;
+        public const int MinWindowHeight = 400;
+
         public string HeadlineSortOrder { get; set; } = nameof(HeadlineSortMode.Recommended);
         public bool CollapseSidebarByDefault { get; set; } = false;
-        public double WindowWidthScale { get; set; } = 0.60;
-        public double WindowHeightScale { get; set; } = 0.56;
+        public double WindowWidthScale { get; set; } = DefaultWindowWidthScale;
+        public double WindowHeightScale { get; set; } = DefaultWindowHeightScale;
+        // Legacy pixel-size fields retained for config.json backwards compatibility (unused).
         public int WindowWidth { get; set; } = 0;
         public int WindowHeight { get; set; } = 0;
         public int HeadlinesPaneWidth { get; set; } = 320;
         public int AiSummaryPaneHeight { get; set; } = 200;
+
+        public static double NormalizeWindowScale(double scale, double defaultScale)
+        {
+            if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0.0 || scale > MaxWindowScale)
+            {
+                return defaultScale;
+            }
+            return Math.Clamp(scale, MinWindowScale, MaxWindowScale);
+        }
+
+        public static Rectangle CalculateWindowBounds(Rectangle workingArea, double widthScale, double heightScale)
+        {
+            int areaWidth = Math.Max(1, workingArea.Width);
+            int areaHeight = Math.Max(1, workingArea.Height);
+
+            double normW = NormalizeWindowScale(widthScale, DefaultWindowWidthScale);
+            double normH = NormalizeWindowScale(heightScale, DefaultWindowHeightScale);
+
+            int minWidth = Math.Min(MinWindowWidth, areaWidth);
+            int minHeight = Math.Min(MinWindowHeight, areaHeight);
+
+            int targetWidth = Math.Clamp((int)Math.Round(areaWidth * normW), minWidth, areaWidth);
+            int targetHeight = Math.Clamp((int)Math.Round(areaHeight * normH), minHeight, areaHeight);
+
+            int left = workingArea.Left + Math.Max(0, (areaWidth - targetWidth) / 2);
+            int top = workingArea.Top + Math.Max(0, (areaHeight - targetHeight) / 2);
+
+            return new Rectangle(left, top, targetWidth, targetHeight);
+        }
 
         // Headlines ListView Column Widths (in pixels)
         public int ColumnWidthPriority { get; set; } = 0;

@@ -251,6 +251,7 @@ namespace KerkenezNews.Languages
         public const string SettingsPresetCompact = "SettingsPresetCompact";
         public const string SettingsPresetLarge = "SettingsPresetLarge";
         public const string SettingsPresetMax = "SettingsPresetMax";
+        public const string SettingsResizeWindowNow = "SettingsResizeWindowNow";
         public const string SettingsCollapseSidebar = "SettingsCollapseSidebar";
         public const string SettingsCreateShortcuts = "SettingsCreateShortcuts";
         public const string SettingsShortcutsCreated = "SettingsShortcutsCreated";
